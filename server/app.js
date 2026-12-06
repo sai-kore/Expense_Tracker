@@ -7,6 +7,9 @@ const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const createAuthRoutes = require('./routes/auth.routes');
 const createProfileRoutes = require('./routes/profile.routes');
 const createBudgetRoutes = require('./routes/budgets.routes');
+const createTransactionRoutes = require('./routes/transactions.routes');
+const createAnalyticsRoutes = require('./routes/analytics.routes');
+const createExpensesRoutes = require('./routes/expenses.routes');
 
 function createApp({ env = getEnv() } = {}) {
   const app = express();
@@ -22,6 +25,9 @@ function createApp({ env = getEnv() } = {}) {
   app.use('/api/v1/auth', createAuthRoutes({ env }));
   app.use('/api/v1/profile', createProfileRoutes({ env }));
   app.use('/api/v1/budgets', createBudgetRoutes({ env }));
+  app.use('/api/v1/transactions', createTransactionRoutes({ env }));
+  app.use('/api/v1/analytics', createAnalyticsRoutes({ env }));
+  app.use('/api/v1/expenses', createExpensesRoutes({ env }));
   app.use('/api/v1', notFoundHandler);
 
   app.use(notFoundHandler);

@@ -75,7 +75,8 @@ async function putProfile(userId, body) {
 
   let profile;
   if (existing) {
-    Object.assign(existing, fields);
+    const { userId: _userId, ...mutableFields } = fields;
+    Object.assign(existing, mutableFields);
     if (baseline.amount === undefined) {
       existing.openingBalancePaise = undefined;
       existing.openingBalanceAsOf = undefined;

@@ -1,0 +1,193 @@
+const crypto = require('crypto');
+const path = require('path');
+const { Readable } = require('stream');
+const csv = require('csv-parser');
+const Transaction = require('../models/Transaction');
+const ImportBatch = require('../models/ImportBatch');
+const Profile = require('../models/Profile');
+const { rupeesToPaise } = require('../utils/money');
+const { dateRangeForLocalDay, DEFAULT_TIMEZONE } = require('../utils/date');
+const { transactionFingerprint } = require('../utils/fingerprint');
+const { HttpError } = require('../utils/errors');
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_ROWS = 10_000;
+const MAX_REPORTED_ERRORS = 500;
+const REQUIRED_FIELDS = ['date', 'description', 'amount', 'type'];
+const ALIASES = {
+  date: ['date', 'transactiondate', 'postingdate', 'transdate'],
+  description: ['description', 'narration', 'details', 'memo', 'merchant', 'payee'],
+  amount: ['amount', 'transactionamount'],
+  type: ['type', 'transactiontype', 'direction', 'drcr'],
+  category: ['category'],
+};
+const DATE_FORMATS = new Set(['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', 'DD-MM-YYYY', 'MM-DD-YYYY']);
+
+function normalizeHeader(value) {
+  return String(value || '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function parseCsv(buffer) {
+  return new Promise((resolve, reject) => {
+    const rows = [];
+    let headers = [];
+    const parser = csv({ mapHeaders: ({ header }) => header.replace(/^\uFEFF/, '').trim() });
+    parser.on('headers', (value) => { headers = value; });
+    parser.on('data', (row) => {
+      rows.push(row);
+      if (rows.length > MAX_ROWS) parser.destroy(new HttpError(413, 'FILE_TOO_LARGE', `CSV cannot exceed ${MAX_ROWS} data rows`));
+    });
+    parser.on('error', reject);
+    parser.on('end', () => resolve({ headers, rows }));
+    Readable.from([buffer]).pipe(parser);
+  });
+}
+
+function resolveMapping(headers, supplied) {
+  let mapping = {};
+  if (supplied !== undefined && supplied !== '') {
+    try { mapping = typeof supplied === 'string' ? JSON.parse(supplied) : supplied; }
+    catch { throw new HttpError(422, 'VALIDATION_ERROR', 'CSV mapping must be valid JSON'); }
+    if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV mapping must be an object');
+    const allowed = new Set(['date', 'description', 'amount', 'type', 'category']);
+    if (Object.keys(mapping).some((key) => !allowed.has(key))) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV mapping contains an unsupported field');
+  }
+  const headerLookup = new Map(headers.map((header) => [normalizeHeader(header), header]));
+  const resolved = {};
+  for (const field of [...REQUIRED_FIELDS, 'category']) {
+    if (mapping[field] !== undefined) {
+      const wanted = normalizeHeader(mapping[field]);
+      const match = headers.find((header) => normalizeHeader(header) === wanted);
+      if (!match) throw new HttpError(422, 'VALIDATION_ERROR', `CSV mapping header for ${field} was not found`);
+      resolved[field] = match;
+      continue;
+    }
+    const candidates = ALIASES[field].map((alias) => headerLookup.get(alias)).filter(Boolean);
+    if (candidates.length > 1) throw new HttpError(422, 'VALIDATION_ERROR', `CSV columns for ${field} are ambiguous; provide mapping`);
+    if (candidates.length === 1) resolved[field] = candidates[0];
+    else if (REQUIRED_FIELDS.includes(field)) throw new HttpError(422, 'VALIDATION_ERROR', `CSV column for ${field} could not be detected; provide mapping`);
+  }
+  return resolved;
+}
+
+function parseCsvDate(value, dateFormat, timezone) {
+  const raw = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return dateRangeForLocalDay(raw, timezone).start;
+  if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)) {
+    const instant = new Date(raw);
+    if (Number.isFinite(instant.getTime())) return instant;
+  }
+  if (!dateFormat || !DATE_FORMATS.has(dateFormat)) throw new Error('Ambiguous date; supply dateFormat');
+  const separator = dateFormat.includes('/') ? '/' : '-';
+  const parts = raw.split(separator);
+  if (parts.length !== 3) throw new Error('Invalid date');
+  const formatParts = dateFormat.split(separator);
+  const values = Object.fromEntries(formatParts.map((part, index) => [part, Number(parts[index])]));
+  if (!Object.values(values).every(Number.isInteger)) throw new Error('Invalid date');
+  const year = values['YYYY'];
+  const month = values['MM'];
+  const day = values['DD'];
+  const canonical = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return dateRangeForLocalDay(canonical, timezone).start;
+}
+
+function normalizeType(value) {
+  const type = String(value || '').trim().toLowerCase();
+  if (type === 'income' || type === 'credit') return 'income';
+  if (type === 'expense' || type === 'debit') return 'expense';
+  throw new Error('Type must be income or expense');
+}
+
+function rowValue(row, header) {
+  return header === undefined ? '' : String(row[header] ?? '').trim();
+}
+
+async function importCsv(userId, file, form = {}) {
+  if (!file) throw new HttpError(422, 'VALIDATION_ERROR', 'A CSV file is required in the file field');
+  if (!Buffer.isBuffer(file.buffer) || file.buffer.length === 0) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV file is empty');
+  if (file.buffer.length > MAX_FILE_BYTES) throw new HttpError(413, 'FILE_TOO_LARGE', 'CSV file cannot exceed 5 MB');
+  if (path.extname(file.originalname || '').toLowerCase() !== '.csv') throw new HttpError(422, 'VALIDATION_ERROR', 'Only .csv files are accepted');
+  const dateFormat = form.dateFormat || undefined;
+  if (dateFormat && !DATE_FORMATS.has(dateFormat)) throw new HttpError(422, 'VALIDATION_ERROR', 'Unsupported dateFormat');
+
+  const parsed = await parseCsv(file.buffer);
+  if (!parsed.headers.length || !parsed.rows.length) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV must contain a header and at least one data row');
+  const mapping = resolveMapping(parsed.headers, form.mapping);
+  const profile = await Profile.findOne({ userId }).select('timezone').lean();
+  const timezone = profile?.timezone || DEFAULT_TIMEZONE;
+  const originalFilename = path.basename(String(file.originalname).replace(/\\/g, '/')).slice(0, 255) || 'import.csv';
+  const contentSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
+  const batch = await ImportBatch.create({ userId, originalFilename, contentSha256, status: 'processing' });
+  let imported = 0;
+  let duplicates = 0;
+  let failed = 0;
+  const errors = [];
+
+  try {
+    for (let index = 0; index < parsed.rows.length; index += 1) {
+      const row = parsed.rows[index];
+      const rowNumber = index + 2;
+      try {
+        const description = rowValue(row, mapping.description);
+        if (!description || description.length > 160) throw Object.assign(new Error('Description is required and must be at most 160 characters'), { field: 'description' });
+        const amountText = rowValue(row, mapping.amount).replace(/,/g, '');
+        let amountPaise;
+        try { amountPaise = rupeesToPaise(amountText); }
+        catch (error) { error.field = 'amount'; throw error; }
+        let type;
+        try { type = normalizeType(rowValue(row, mapping.type)); }
+        catch (error) { error.field = 'type'; throw error; }
+        const category = (rowValue(row, mapping.category) || 'Other').toLowerCase();
+        if (category.length > 40) throw Object.assign(new Error('Category must be at most 40 characters'), { field: 'category' });
+        let date;
+        try { date = parseCsvDate(rowValue(row, mapping.date), dateFormat, timezone); }
+        catch (error) { error.field = 'date'; throw error; }
+        const transaction = {
+          userId,
+          description,
+          amountPaise,
+          type,
+          category,
+          date,
+          notes: '',
+          source: 'csv',
+          importId: batch._id,
+        };
+        transaction.fingerprint = transactionFingerprint(transaction);
+        try {
+          await Transaction.create(transaction);
+          imported += 1;
+        } catch (err) {
+          if (err.code === 11000) duplicates += 1;
+          else if (err.name === 'ValidationError') throw Object.assign(new Error('Transaction row failed validation'), { field: 'row' });
+          else throw err;
+        }
+      } catch (err) {
+        if (err.statusCode) throw err;
+        failed += 1;
+        if (errors.length < MAX_REPORTED_ERRORS) errors.push({ row: rowNumber, field: err.field || 'row', message: err.message || 'Invalid row' });
+      }
+    }
+    batch.rowCount = parsed.rows.length;
+    batch.importedCount = imported;
+    batch.duplicateCount = duplicates;
+    batch.failedCount = failed;
+    batch.rowErrors = errors;
+    batch.status = failed ? 'partial' : 'completed';
+    await batch.save();
+  } catch (err) {
+    await Transaction.deleteMany({ userId, importId: batch._id });
+    batch.status = 'failed';
+    batch.rowCount = 0;
+    batch.importedCount = 0;
+    batch.duplicateCount = 0;
+    batch.failedCount = 0;
+    batch.rowErrors = [];
+    await batch.save().catch(() => {});
+    throw err;
+  }
+
+  return { imported, duplicates, failed, errors };
+}
+
+module.exports = { importCsv, parseCsv, resolveMapping, parseCsvDate, MAX_FILE_BYTES, MAX_ROWS };

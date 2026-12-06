@@ -1,0 +1,104 @@
+const Transaction = require('../models/Transaction');
+const SavingsEntry = require('../models/SavingsEntry');
+const Profile = require('../models/Profile');
+const { rupeesToPaise, paiseToRupees } = require('../utils/money');
+const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone } = require('../utils/date');
+const { paginationMeta } = require('../utils/pagination');
+const { HttpError } = require('../utils/errors');
+
+async function getTimezone(userId) {
+  const profile = await Profile.findOne({ userId }).select('timezone').lean();
+  return profile?.timezone || DEFAULT_TIMEZONE;
+}
+
+function eventDate(value, timezone) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return dateRangeForLocalDay(value, timezone).start;
+  const result = new Date(value);
+  if (!Number.isFinite(result.getTime())) throw new HttpError(422, 'VALIDATION_ERROR', 'Transaction date is invalid');
+  return result;
+}
+
+function transactionDto(doc) {
+  const item = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  return {
+    id: String(item._id), description: item.description, amount: paiseToRupees(item.amountPaise),
+    type: item.type, category: item.category, date: new Date(item.date).toISOString(),
+    source: item.source, createdAt: new Date(item.createdAt).toISOString(),
+    ...(item.notes ? { notes: item.notes } : {}),
+  };
+}
+
+async function createTransaction(userId, body) {
+  const timezone = await getTimezone(userId);
+  const doc = await Transaction.create({
+    userId,
+    description: body.description,
+    amountPaise: rupeesToPaise(body.amount),
+    type: body.type,
+    category: body.category,
+    date: eventDate(body.date, timezone),
+    notes: body.notes || '',
+    source: 'manual',
+  });
+  return transactionDto(doc);
+}
+
+async function listTransactions(userId, query) {
+  const timezone = await getTimezone(userId);
+  const filter = { userId };
+  if (query.type) filter.type = query.type;
+  if (query.category) filter.category = { $regex: `^${query.category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+  if (query.month) {
+    const range = monthRangeForTimezone(query.month, timezone);
+    filter.date = { $gte: range.start, $lt: range.endExclusive };
+  } else if (query.from || query.to) {
+    const dateRange = {};
+    if (query.from) dateRange.$gte = dateRangeForLocalDay(query.from, timezone).start;
+    if (query.to) dateRange.$lt = dateRangeForLocalDay(query.to, timezone).endExclusive;
+    filter.date = dateRange;
+  }
+  const page = query.page;
+  const limit = query.limit;
+  const sort = query.sort === 'oldest' ? { date: 1, _id: 1 } : { date: -1, _id: -1 };
+  const [docs, total] = await Promise.all([
+    Transaction.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
+    Transaction.countDocuments(filter),
+  ]);
+  return { items: docs.map(transactionDto), pagination: paginationMeta(page, limit, total) };
+}
+
+async function getTransaction(userId, id) {
+  const doc = await Transaction.findOne({ _id: id, userId }).lean();
+  if (!doc) throw new HttpError(404, 'NOT_FOUND', 'Transaction was not found');
+  return transactionDto(doc);
+}
+
+async function assertNoSavingsDependency(userId, transactionId) {
+  if (await SavingsEntry.exists({ userId, triggerTransactionId: transactionId })) {
+    throw new HttpError(409, 'SAVINGS_DEPENDENCY', 'Transaction has linked savings entries and cannot be changed');
+  }
+}
+
+async function updateTransaction(userId, id, body) {
+  const doc = await Transaction.findOne({ _id: id, userId });
+  if (!doc) throw new HttpError(404, 'NOT_FOUND', 'Transaction was not found');
+  await assertNoSavingsDependency(userId, doc._id);
+  if (body.description !== undefined) doc.description = body.description;
+  if (body.amount !== undefined) doc.amountPaise = rupeesToPaise(body.amount);
+  if (body.type !== undefined) doc.type = body.type;
+  if (body.category !== undefined) doc.category = body.category;
+  if (body.notes !== undefined) doc.notes = body.notes;
+  if (body.date !== undefined) doc.date = eventDate(body.date, await getTimezone(userId));
+  await doc.save();
+  return transactionDto(doc);
+}
+
+async function deleteTransaction(userId, id) {
+  const doc = await Transaction.findOne({ _id: id, userId });
+  if (!doc) throw new HttpError(404, 'NOT_FOUND', 'Transaction was not found');
+  await assertNoSavingsDependency(userId, doc._id);
+  await Transaction.deleteOne({ _id: doc._id, userId });
+  return { deleted: true };
+}
+
+module.exports = { createTransaction, listTransactions, getTransaction, updateTransaction, deleteTransaction, transactionDto, eventDate };
