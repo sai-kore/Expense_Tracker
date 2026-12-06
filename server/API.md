@@ -1,0 +1,318 @@
+# SmartFin REST API
+
+**Contract version:** 1.0 · **Base path:** `/api/v1` · **Currency:** INR · **Content type:** JSON except CSV upload.
+
+This contract defines **43 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
+
+## Contract rules
+
+### Authentication and transport
+
+Authentication uses a signed JWT in an `HttpOnly`, `Secure` in production, `SameSite=Lax` cookie named `smartfin_token` (configurable). Browser requests use `credentials: "include"`; CORS allows only configured origins with credentials. Never put a token in JSON, local storage, a URL, or logs. Login and registration set the cookie; logout clears it. Mutating cookie-authenticated requests require same-site origin checking and CSRF protection (Origin/Referer allowlist plus CSRF token/header if cross-site deployment requires it). Passwords are hashed with bcrypt. Public routes are marked explicitly below.
+
+### Response envelope
+
+Successful requests return `{ "success": true, "data": ... }`; a human-readable `message` may be included. Collection responses include `pagination`. Create operations return `201`; other successful reads/updates/deletes return `200` (a successful delete may return `204` with no body only if the implementation standardizes that choice; this contract uses `200`).
+
+```json
+{ "success": true, "data": { "id": "665000000000000000000001", "amount": 250.5 } }
+```
+
+Errors use one shape. Validation errors are `422`; malformed JSON/query syntax is `400`.
+
+```json
+{
+  "success": false,
+  "error": { "code": "VALIDATION_ERROR", "message": "Request validation failed", "details": [{ "field": "amount", "message": "Must be greater than zero" }] }
+}
+```
+
+Status/code mapping: `400 BAD_REQUEST`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `413 FILE_TOO_LARGE`, `422 VALIDATION_ERROR`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. Do not expose stack traces, database messages, secrets, or whether an unowned ID exists. For unowned resources return `404` to avoid ID enumeration. Zod validates params, query, JSON body, and CSV mapping; unknown body keys are rejected (except explicitly documented extension metadata). Amounts must be finite, positive unless a field explicitly permits zero, and represent no more than two decimal places. IDs must be valid MongoDB ObjectIds.
+
+### Pagination, dates, and ownership
+
+Paged list routes accept `page` (default `1`, integer ≥1) and `limit` (default `20`, integer 1–100); response metadata is `{page,limit,total,totalPages}`. Sort is newest first unless stated otherwise. Month filters use `YYYY-MM`; date filters use `YYYY-MM-DD`, inclusive in the user's configured timezone (default `Asia/Kolkata`). Store event dates as UTC instants plus the user's effective timezone where a local calendar boundary matters; financial date-only fields (budget month, due date) are strings/UTC-normalized calendar values, not implicit server-local dates.
+
+The authenticated user's ID comes only from verified auth middleware. Every read/write scopes by that ID, including nested goal, alert, simulation and import resources. Never trust `userId` in a request. CSV parsing has file type/size/row limits, validates every row, and never executes formulas. Mutations that create a transaction and its savings ledger consequence must be idempotent/transactional where supported; client retries must not double-book.
+
+### Money semantics and core formulas
+
+- `Profile.monthlyAllowance`, `monthlyStipend`, `monthlyOtherIncome` and fixed-expense plans are **planned/expected** values. They are not cash and are never added to actual balance until an `income` transaction is recorded.
+- `openingBalance` is actual cash at `openingBalanceAsOf`. Actual cash at a requested date is `openingBalance + posted income transactions - posted expense transactions` on/after that date. Virtual savings allocations do **not** move or subtract cash: they are earmarks of that cash.
+- `reservedSavings` is the positive net virtual ledger balance; `availableCash = max(0, actualCash - reservedSavings)`. Do not subtract reservations twice. `availableToSpend = max(0, actualCash - reservedSavings - upcoming essential expenses due in the selected horizon)`. A forecast is a projection, never a posted transaction.
+- Planned income may be included in forecast only as explicitly labeled `expectedRemainingIncome`; do not include it in actual cash or monthly actual income.
+- Investment simulations are educational projections only. They never create holdings, debit cash, reserve savings, execute orders, or represent real investment performance.
+
+## Endpoint index (43 operations)
+
+| # | Method | Path | Auth | Purpose |
+|---:|---|---|---|---|
+|1|POST|`/auth/register`|Public|Register|
+|2|POST|`/auth/login`|Public|Login|
+|3|POST|`/auth/logout`|Required|Logout|
+|4|GET|`/auth/me`|Required|Current user|
+|5|GET|`/profile`|Required|Read profile|
+|6|PUT|`/profile`|Required|Create/replace profile plan|
+|7|POST|`/transactions`|Required|Create transaction|
+|8|GET|`/transactions`|Required|List/filter transactions|
+|9|GET|`/transactions/:id`|Required|Read transaction|
+|10|PATCH|`/transactions/:id`|Required|Update transaction|
+|11|DELETE|`/transactions/:id`|Required|Delete transaction|
+|12|POST|`/transactions/import`|Required|Import CSV|
+|13|GET|`/budgets`|Required|List monthly budgets|
+|14|POST|`/budgets`|Required|Create budget|
+|15|PATCH|`/budgets/:id`|Required|Update budget|
+|16|DELETE|`/budgets/:id`|Required|Delete budget|
+|17|GET|`/analytics/summary`|Required|Monthly dashboard summary|
+|18|GET|`/analytics/spending-breakdown`|Required|Category totals|
+|19|GET|`/analytics/trends`|Required|Monthly trend series|
+|20|GET|`/analytics/forecast`|Required|Cash forecast|
+|21|GET|`/analytics/anomalies`|Required|Unusual transactions|
+|22|GET|`/expenses/upcoming`|Required|Upcoming planned essentials|
+|23|GET|`/savings`|Required|Savings overview|
+|24|GET|`/savings/goals`|Required|List goals|
+|25|POST|`/savings/goals`|Required|Create goal|
+|26|PATCH|`/savings/goals/:id`|Required|Update goal|
+|27|DELETE|`/savings/goals/:id`|Required|Delete goal|
+|28|GET|`/savings/rules`|Required|Read savings rules|
+|29|PUT|`/savings/rules`|Required|Replace savings rules|
+|30|POST|`/savings/allocations`|Required|Create virtual allocation|
+|31|GET|`/savings/entries`|Required|List savings ledger|
+|32|GET|`/savings/entries/:id`|Required|Read ledger entry|
+|33|GET|`/investment-options`|Required|List simulator assumptions|
+|34|POST|`/investment-simulations`|Required|Run/save simulation|
+|35|GET|`/investment-simulations`|Required|List simulations|
+|36|GET|`/investment-simulations/:id`|Required|Read simulation|
+|37|DELETE|`/investment-simulations/:id`|Required|Delete simulation record|
+|38|GET|`/financial-health`|Required|Health score and recommendations|
+|39|GET|`/risk/liquidity`|Required|Liquidity guardrail check|
+|40|GET|`/alerts`|Required|List alerts|
+|41|PATCH|`/alerts/:id/read`|Required|Mark alert read|
+|42|DELETE|`/alerts/:id`|Required|Dismiss alert|
+|43|POST|`/what-if`|Required|Run non-mutating scenario|
+
+Emergency Mode is implemented as a client-visible response mode using the liquidity and forecast endpoints, not as a separate persisted server session in v1. This keeps the v1 contract at 43 operations and avoids implying that the server moves money or changes actual investments.
+
+## Authentication (4)
+
+### 1. `POST /auth/register` — Public
+
+Body: `{ "name":"Asha Rao", "email":"asha@example.com", "password":"StrongPass123!" }`. Name 1–80 chars; email normalized/lowercased; password 8–72 chars and must satisfy configured strength policy. Duplicate normalized email returns `409 EMAIL_EXISTS`. Creates user, empty profile state and session cookie.
+
+```json
+{ "success": true, "data": { "user": { "id":"665000000000000000000001", "name":"Asha Rao", "email":"asha@example.com" }, "profileComplete":false } }
+```
+
+### 2. `POST /auth/login` — Public
+
+Body: `{ "email":"asha@example.com", "password":"StrongPass123!" }`. Invalid credentials always return `401 INVALID_CREDENTIALS`; rate-limit repeated attempts. Success sets cookie and returns the same public user shape as register.
+
+### 3. `POST /auth/logout` — Required
+
+No body/query. Revokes the active session if session tracking is enabled and clears cookie with matching attributes. Idempotent. Response: `{ "success":true, "data":{ "loggedOut":true } }`.
+
+### 4. `GET /auth/me` — Required
+
+No query/body. Returns `{ "success":true, "data":{ "user":{ "id":"665000000000000000000001", "name":"Asha Rao", "email":"asha@example.com" }, "profileComplete":true } }`.
+
+## Profile (2)
+
+### 5. `GET /profile` — Required
+
+Returns `404 PROFILE_NOT_FOUND` until set. Response data includes `monthlyAllowance`, `monthlyStipend`, `monthlyOtherIncome`, `openingBalance`, `openingBalanceAsOf`, `currency:"INR"`, `timezone`, `riskTolerance`, `savingsTarget`, and `fixedExpenses[]` (`id,name,amount,category,dueDay,isEssential`). Amounts are rupees. These are plans, not transactions.
+
+### 6. `PUT /profile` — Required
+
+Create or replace the user's profile (idempotent upsert). Body example:
+
+```json
+{ "monthlyAllowance":10000, "monthlyStipend":2000, "monthlyOtherIncome":0, "openingBalance":3000, "openingBalanceAsOf":"2026-12-01", "timezone":"Asia/Kolkata", "riskTolerance":"low", "savingsTarget":2000, "fixedExpenses":[{"name":"Hostel","amount":3000,"category":"housing","dueDay":5,"isEssential":true}] }
+```
+
+All money ≥0, ≤2 decimal places; dueDay 1–31; risk tolerance `low|moderate|high`; timezone must be valid IANA zone; at most 50 fixed expenses. Response is the full profile with generated subdocument IDs. Editing a plan never creates income/expense transactions.
+
+## Transactions and CSV (6)
+
+Transaction request shape: `{description,amount,type,category,date,notes?,source?}`. `type` is `income|expense`; amount >0; category is a trimmed 1–40-character label (standard categories may be used; custom labels are allowed); description 1–160 chars; notes ≤500; date ISO date/instant not more than 5 years in the future. `source` is `manual|csv` and is server-set for imports.
+
+### 7. `POST /transactions` — Required
+
+Body: `{ "description":"Canteen lunch", "amount":120.50, "type":"expense", "category":"food", "date":"2026-12-06", "notes":"" }`. Creates an actual posted ledger transaction. Response `201` with transaction `{id,description,amount,type,category,date,source,createdAt}`. Income is actual only after this operation succeeds.
+
+### 8. `GET /transactions` — Required
+
+Query: pagination plus optional `type`, `category`, `month=YYYY-MM`, `from`, `to`, `sort=recent|oldest`. `from` and `to` are inclusive and must be ordered; `month` cannot be combined with `from/to`. Response data is an array of transaction objects and pagination metadata.
+
+### 9. `GET /transactions/:id` — Required
+
+Valid ObjectId path param; no body/query. Returns owned transaction, else `404`.
+
+### 10. `PATCH /transactions/:id` — Required
+
+Body is a non-empty subset of transaction fields except `source`, `userId`, `importId`, and `fingerprint`. Revalidates amount/type/date. Response is updated transaction. If linked savings allocations are derived from this transaction, the service must reverse/recompute them atomically or reject the edit with `409 SAVINGS_DEPENDENCY`; never silently leave a stale round-up.
+
+### 11. `DELETE /transactions/:id` — Required
+
+No body. Deletes an owned transaction. If ledger allocations were triggered by it, reverse those entries in the same transaction or return `409 SAVINGS_DEPENDENCY`; virtual savings must remain balanced. Response `{ "success":true,"data":{"deleted":true} }`.
+
+### 12. `POST /transactions/import` — Required
+
+Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from supported formats. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. Duplicate fingerprint `(userId,date,amountPaise,type,normalizedDescription)` is ignored. Response example: `{ "success":true,"data":{"imported":42,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Import and transaction records are user-scoped; file is not retained after processing.
+
+## Budgets (4)
+
+Budget fields: category, monthly limit (rupees), month `YYYY-MM`. One budget per user/category/month. Actual spending counts only posted expense transactions matching category and month; budget remaining is `limit - actualSpend` and may be negative.
+
+### 13. `GET /budgets` — Required
+
+Query: `month=YYYY-MM` (defaults to current month in user timezone), pagination. Returns `{id,category,month,limit,actualSpend,remaining,percentUsed}`; percent may exceed 100.
+
+### 14. `POST /budgets` — Required
+
+Body: `{ "category":"food", "limit":2000, "month":"2026-12" }`. Limit >0. Duplicate returns `409 BUDGET_EXISTS`. Response `201` with same computed shape.
+
+### 15. `PATCH /budgets/:id` — Required
+
+Body: non-empty subset of `category,limit,month`; uniqueness is rechecked. Response updated budget with computed spending.
+
+### 16. `DELETE /budgets/:id` — Required
+
+No body; returns `{ "success":true,"data":{"deleted":true} }`. Does not affect transactions.
+
+## Analytics and upcoming expenses (6)
+
+For analytics, `month=YYYY-MM` defaults to current month; range-based trends use explicit validated range. All actual totals derive from transactions, never profile-planned income. Response money values are rupees.
+
+### 17. `GET /analytics/summary` — Required
+
+Query `month`. Data: `month,actualIncome,actualExpenses,actualCashBalance,reservedSavings,availableCash,upcomingEssentialExpenses,availableToSpend,dailySafeToSpend,predictedMonthEndBalance,expectedRemainingIncome`. Example: `{ "month":"2026-12","actualIncome":12000,"actualExpenses":6500,"actualCashBalance":8500,"reservedSavings":1500,"availableCash":7000,"upcomingEssentialExpenses":1000,"availableToSpend":6000,"dailySafeToSpend":300,"predictedMonthEndBalance":5000,"expectedRemainingIncome":0 }`. If opening balance is absent, cash-dependent fields are `null` and response includes `dataQuality:["opening_balance_missing"]`; do not imply zero cash.
+
+### 18. `GET /analytics/spending-breakdown` — Required
+
+Query `month`. Returns expense categories only: `[{"category":"food","amount":2500,"percentage":38.46}]`; percentage is 0 when total expense is 0; rounding may make total differ slightly from 100.
+
+### 19. `GET /analytics/trends` — Required
+
+Query: `from=YYYY-MM` and `to=YYYY-MM` (inclusive, max 24 months), optional `metric=income|expenses|net`; defaults to trailing 6 months. Returns chronologically ordered `[{month,actualIncome,actualExpenses,net}]`; missing months are included as zero. `net` is actual income minus actual expenses, not balance.
+
+### 20. `GET /analytics/forecast` — Required
+
+Query `month`; only current or future month. Returns `{month,asOf,currentActualCash,expectedRemainingIncome,predictedRemainingExpenses,predictedMonthEndCash,shortageRisk,method,assumptions}`. `shortageRisk` is `low|moderate|high|insufficient_data`; method/assumptions must state baseline (e.g. historical daily average) and history window. Planned income appears only as expected remaining income. A forecast never alters cash.
+
+### 21. `GET /analytics/anomalies` — Required
+
+Query: `month`, pagination, optional `severity=low|moderate|high`. Returns owned expense transactions flagged by explainable rules: `transactionId,amount,category,date,severity,reason,baselineAmount`. Insufficient history returns an empty list and `meta.dataQuality`, not fabricated anomalies. This is an unusual-spend signal, not a claim of impulse or fraud.
+
+### 22. `GET /expenses/upcoming` — Required
+
+Query: `from`/`to` date range (default today through 30 days; max 90 days), optional `essentialOnly` boolean, pagination. Returns planned fixed-expense occurrences from profile: `[{sourcePlanId,name,category,amount,dueDate,isEssential,status:"planned"}]`. These are not actual expenses and are excluded from transaction totals; a matching transaction does not automatically mark one paid without explicit matching logic. No profile yields an empty list.
+
+## Virtual micro-savings (10)
+
+Savings entries are an append-only virtual earmark ledger. `allocation` increases reserved savings; `release` decreases it. Amounts are positive per entry, and net reserved savings cannot be negative. They do not move cash. Goal progress is the sum of net entries linked to the goal; deleting a goal with nonzero net balance returns `409 GOAL_HAS_BALANCE` until the user releases or reassigns it. Rules configure suggestions/automations, not bank transfers.
+
+### 23. `GET /savings` — Required
+
+No query beyond pagination not applicable. Returns `{reservedSavings,availableCash,goalsCount,monthlyAllocated,monthlyReleased}`. Reserved savings is all-time net ledger balance; monthly values are entries in current month. If actual cash is unknown, `availableCash:null`.
+
+### 24. `GET /savings/goals` — Required
+
+Pagination; returns goals `{id,name,targetAmount,savedAmount,remainingAmount,deadline,status}`. Status `active|completed|archived`; saved amount is ledger net for that goal, not cash held separately.
+
+### 25. `POST /savings/goals` — Required
+
+Body `{ "name":"Laptop", "targetAmount":50000, "deadline":"2027-06-01" }`; deadline optional and not before today; target >0. Response `201`, goal with `savedAmount:0`.
+
+### 26. `PATCH /savings/goals/:id` — Required
+
+Body non-empty subset `name,targetAmount,deadline,status`; cannot set computed saved amount. Target may not be below current saved amount unless status becomes `archived`; completed status requires saved ≥ target. Returns updated goal.
+
+### 27. `DELETE /savings/goals/:id` — Required
+
+No body. Only permitted when net saved amount is zero; otherwise `409 GOAL_HAS_BALANCE`. Deletes goal, never ledger history.
+
+### 28. `GET /savings/rules` — Required
+
+Returns configured rules or defaults: `{roundUpEnabled:false,roundUpTo:10,lowSpendStreakEnabled:false,streakDays:3,dailySavingsLimit:100}`. `roundUpTo` allowed paise-equivalent rupee steps `1|5|10|50|100`; `streakDays` 2–30; limit ≥0.
+
+### 29. `PUT /savings/rules` — Required
+
+Full replacement body exactly as above. Validate booleans, supported step, streak range, daily limit. Response saved rules. Enabling a rule does not retroactively allocate savings.
+
+### 30. `POST /savings/allocations` — Required
+
+Body `{ "goalId":"665000000000000000000020", "amount":50, "source":"manual", "transactionId":null }`. `source` is `round_up|low_spend_streak|manual|surplus_recommendation`; transactionId required for round_up, forbidden otherwise unless defined by rule engine. Creates positive `allocation` ledger entry, checks actual cash minus existing reservations can cover the new earmark (409 `INSUFFICIENT_AVAILABLE_CASH` if known and insufficient), goal ownership, target policy, and idempotency key for trigger sources. Response `201` entry and new reserved total. This remains virtual and does not debit a bank account or create an expense.
+
+### 31. `GET /savings/entries` — Required
+
+Query pagination plus optional `goalId,kind=allocation|release,source,from,to`. Returns newest first: `{id,goalId,kind,amount,source,transactionId,createdAt,note}`.
+
+### 32. `GET /savings/entries/:id` — Required
+
+Valid ObjectId; returns owned entry and goal reference, else `404`.
+
+**Release rule:** v1 exposes no standalone release endpoint; release operations are performed through the savings service (for goal completion/withdrawal workflow) and recorded as `kind:"release"`. If clients need manual release, add a separately versioned operation rather than overloading allocation with a negative amount.
+
+## Investment simulator (5)
+
+### 33. `GET /investment-options` — Required
+
+Returns server-maintained catalog and assumptions, e.g. `{id:"index_fund",label:"Broad index fund",annualReturnScenarios:{conservative:4,moderate:8,optimistic:12},riskLevel:"high",disclaimer:"Illustrative assumptions only."}`. Supported exposure `index_fund|liquid_fund|digital_gold`; contribution cadence `monthly` is a method, not an asset class. No live prices or product recommendations are implied.
+
+### 34. `POST /investment-simulations` — Required
+
+Body `{ "monthlyAmount":500, "durationMonths":12, "optionId":"index_fund", "scenario":"moderate", "contributionTiming":"beginning" }`. Amount >0; duration 1–600; scenario `conservative|moderate|optimistic`; timing `beginning|end`. Annual return is selected from server catalog, not a client-supplied arbitrary number. Uses monthly rate `(1+annualRate)^(1/12)-1` and annuity FV (beginning timing multiplies by `1+i`). Stores assumptions/results as a historical simulation only. Response `201`: `{id,optionId,monthlyAmount, durationMonths,annualReturnAssumption,investedAmount,estimatedValue,estimatedGain,riskLevel,createdAt,disclaimer}`. Guardrail result may include `liquidityWarning`; simulation is still non-mutating.
+
+### 35. `GET /investment-simulations` — Required
+
+Pagination; optional `from,to,optionId`. Returns user's simulations newest first with summary values.
+
+### 36. `GET /investment-simulations/:id` — Required
+
+Valid ObjectId; returns owned simulation including frozen assumptions and disclaimer.
+
+### 37. `DELETE /investment-simulations/:id` — Required
+
+Deletes only the saved educational record. It does not sell, redeem, or change holdings because no real investments exist. Returns `{ "success":true,"data":{"deleted":true} }`.
+
+## Financial health, liquidity, alerts (5)
+
+### 38. `GET /financial-health` — Required
+
+Query optional `month=YYYY-MM`. Returns score 0–100 or `null` when data is insufficient, rating `needs_attention|fair|good|strong|insufficient_data`, component scores and recommendations. Documented v1 formula: budget adherence 25%, savings consistency 25%, expense stability 20%, emergency liquidity 20%, investment affordability 10%; unavailable components are omitted and remaining weights renormalized. This is a product heuristic, not a validated financial standard or investment advice.
+
+### 39. `GET /risk/liquidity` — Required
+
+Query optional `proposedMonthlyInvestment` rupees ≥0 and `horizonDays` 1–90 (defaults 30). Returns `{actualCash,reservedSavings,upcomingEssentialExpenses,availableToSpend,emergencyTarget,proposedMonthlyInvestment,affordable,runwayDays,reasons}`. Uses actual cash and dated planned essentials; profile plans alone cannot inflate cash. This is an informational guardrail.
+
+### 40. `GET /alerts` — Required
+
+Query pagination plus optional `unread=true|false,type,severity`. Returns owned alerts `{id,type,severity,title,message,readAt,createdAt,sourceRef}`. Alerts may be generated by analytics; messages are plain text and must not contain untrusted HTML.
+
+### 41. `PATCH /alerts/:id/read` — Required
+
+No body. Idempotently sets `readAt` to now; returns updated alert. Only owned alert.
+
+### 42. `DELETE /alerts/:id` — Required
+
+No body; dismisses/deletes owned alert, returns `{ "success":true,"data":{"deleted":true} }`.
+
+## What-if and emergency behavior (1 operation)
+
+### 43. `POST /what-if` — Required
+
+Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount >0; durationMonths 1–12; `allowance_delay` may include `delayDays` 1–90. Uses current actual cash as baseline and clearly separates projected effects from transactions. Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend},scenario:{type,amount,delayDays},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning},assumptions:[...]}`. Does not persist a transaction, savings entry, or investment.
+
+Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 43-operation v1 contract. The UI can enter/exit its mode locally based on `/risk/liquidity`, `/analytics/forecast`, and alerts; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
+
+## Validation examples and implementation notes
+
+- `GET /transactions?limit=500` → `422 VALIDATION_ERROR` because maximum limit is 100.
+- `POST /transactions` with `amount:0`, more than 2 fractional digits, invalid type, unknown field, or future date beyond allowed range → `422` with field details.
+- Cross-user resource IDs return `404 NOT_FOUND`.
+- Duplicate budget or email → `409`; repeated CSV import rows are counted in `duplicates`, not errors.
+- Aggregations must match `userId` before grouping and apply timezone/month boundaries consistently.
+- Never convert rupees to paise using binary floating point: parse decimal strings or use a decimal-safe conversion, round only at the input boundary, persist safe integer paise, and format paise as rupees at serialization.
+- CSV import has an idempotent fingerprint and reports row outcomes. A valid row should not be lost because another row fails.
+- Use database transactions for multi-document mutations where MongoDB deployment supports them; otherwise use idempotent ledger patterns and compensating writes.
+
