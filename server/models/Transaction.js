@@ -1,0 +1,26 @@
+const mongoose = require('mongoose');
+
+const transactionSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
+  description: { type: String, required: true, trim: true, minlength: 1, maxlength: 160 },
+  amountPaise: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
+  type: { type: String, required: true, enum: ['income', 'expense'] },
+  category: { type: String, required: true, trim: true, minlength: 1, maxlength: 40 },
+  date: { type: Date, required: true },
+  notes: { type: String, default: '', maxlength: 500 },
+  source: { type: String, enum: ['manual', 'csv'], default: 'manual', required: true },
+  importId: { type: mongoose.Schema.Types.ObjectId, ref: 'ImportBatch' },
+  fingerprint: { type: String, trim: true, match: /^[a-f0-9]{64}$/i },
+}, { timestamps: true, strict: 'throw', versionKey: false });
+
+transactionSchema.pre('validate', function validateImportFields(next) {
+  if (this.source === 'csv' && !this.importId) this.invalidate('importId', 'is required for imported transactions');
+  if (this.source === 'csv' && !this.fingerprint) this.invalidate('fingerprint', 'is required for imported transactions');
+  next();
+});
+transactionSchema.index({ userId: 1, date: -1, _id: -1 });
+transactionSchema.index({ userId: 1, type: 1, date: -1 });
+transactionSchema.index({ userId: 1, category: 1, date: -1 });
+transactionSchema.index({ userId: 1, fingerprint: 1 }, { unique: true, partialFilterExpression: { fingerprint: { $type: 'string' } } });
+
+module.exports = mongoose.models.Transaction || mongoose.model('Transaction', transactionSchema);
