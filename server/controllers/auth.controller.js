@@ -1,0 +1,41 @@
+const authService = require('../services/auth.service');
+const { sendSuccess } = require('../utils/response');
+
+function cookieOptions(env) {
+  const options = { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 };
+  if (env.COOKIE_DOMAIN) options.domain = env.COOKIE_DOMAIN;
+  return options;
+}
+
+function createAuthController({ env }) {
+  return {
+    register: async (req, res, next) => {
+      try {
+        const result = await authService.register(req.body, env.JWT_SECRET);
+        res.cookie(env.COOKIE_NAME, result.token, cookieOptions(env));
+        delete result.token;
+        return sendSuccess(res, result, { status: 201 });
+      } catch (err) { return next(err); }
+    },
+    login: async (req, res, next) => {
+      try {
+        const result = await authService.login(req.body, env.JWT_SECRET);
+        res.cookie(env.COOKIE_NAME, result.token, cookieOptions(env));
+        delete result.token;
+        return sendSuccess(res, result);
+      } catch (err) { return next(err); }
+    },
+    logout: (req, res) => {
+      const options = cookieOptions(env);
+      delete options.maxAge;
+      res.clearCookie(env.COOKIE_NAME, options);
+      return sendSuccess(res, { loggedOut: true });
+    },
+    me: async (req, res, next) => {
+      try { return sendSuccess(res, await authService.currentUser(req.user.id)); }
+      catch (err) { return next(err); }
+    },
+  };
+}
+
+module.exports = { createAuthController };

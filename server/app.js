@@ -4,6 +4,9 @@ const cookieParser = require('cookie-parser');
 const { getEnv } = require('./config/env');
 const { createCorsMiddleware } = require('./config/cors');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
+const createAuthRoutes = require('./routes/auth.routes');
+const createProfileRoutes = require('./routes/profile.routes');
+const createBudgetRoutes = require('./routes/budgets.routes');
 
 function createApp({ env = getEnv() } = {}) {
   const app = express();
@@ -16,13 +19,10 @@ function createApp({ env = getEnv() } = {}) {
 
   app.get('/healthz', (req, res) => res.status(200).json({ success: true, data: { status: 'ok' } }));
 
-  // Feature routers are mounted here in subsequent implementation stages.
-  app.use('/api/v1', (req, res, next) => {
-    const error = new Error('API route is not implemented yet');
-    error.statusCode = 404;
-    error.code = 'NOT_FOUND';
-    next(error);
-  });
+  app.use('/api/v1/auth', createAuthRoutes({ env }));
+  app.use('/api/v1/profile', createProfileRoutes({ env }));
+  app.use('/api/v1/budgets', createBudgetRoutes({ env }));
+  app.use('/api/v1', notFoundHandler);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

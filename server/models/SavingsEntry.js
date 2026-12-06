@@ -11,11 +11,10 @@ const savingsEntrySchema = new mongoose.Schema({
   note: { type: String, default: '', maxlength: 300 },
 }, { timestamps: { createdAt: true, updatedAt: false }, strict: 'throw', versionKey: false });
 
-savingsEntrySchema.pre('validate', function validateEntry(next) {
+savingsEntrySchema.pre('validate', function validateEntry() {
   if (this.kind === 'release' && this.source !== 'release') this.invalidate('source', 'must be release when kind is release');
   if (this.kind === 'allocation' && this.source === 'release') this.invalidate('source', 'release source requires release kind');
   if (this.source === 'round_up' && !this.triggerTransactionId) this.invalidate('triggerTransactionId', 'is required for a round-up entry');
-  next();
 });
 savingsEntrySchema.index({ userId: 1, createdAt: -1, _id: -1 });
 savingsEntrySchema.index({ userId: 1, goalId: 1, createdAt: -1 });

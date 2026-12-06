@@ -18,11 +18,10 @@ const importBatchSchema = new mongoose.Schema({
   rowErrors: { type: [rowErrorSchema], default: [], validate: (items) => items.length <= 500 },
 }, { timestamps: true, strict: 'throw', versionKey: false });
 
-importBatchSchema.pre('validate', function validateCounts(next) {
+importBatchSchema.pre('validate', function validateCounts() {
   if (['completed', 'partial'].includes(this.status) && this.rowCount !== this.importedCount + this.duplicateCount + this.failedCount) {
     this.invalidate('rowCount', 'must equal importedCount + duplicateCount + failedCount for a finished batch');
   }
-  next();
 });
 importBatchSchema.index({ userId: 1, createdAt: -1 });
 

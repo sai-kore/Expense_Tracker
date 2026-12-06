@@ -22,9 +22,8 @@ const profileSchema = new mongoose.Schema({
   currency: { type: String, enum: ['INR'], default: 'INR' },
 }, { timestamps: true, strict: 'throw', versionKey: false });
 
-profileSchema.pre('validate', function validateOpeningBalance(next) {
+profileSchema.pre('validate', function validateOpeningBalance() {
   if (this.openingBalancePaise !== undefined && this.openingBalanceAsOf === undefined) this.invalidate('openingBalanceAsOf', 'is required when openingBalancePaise is set');
-  next();
 });
 profileSchema.index({ userId: 1 }, { unique: true });
 

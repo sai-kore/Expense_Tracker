@@ -13,10 +13,9 @@ const transactionSchema = new mongoose.Schema({
   fingerprint: { type: String, trim: true, match: /^[a-f0-9]{64}$/i },
 }, { timestamps: true, strict: 'throw', versionKey: false });
 
-transactionSchema.pre('validate', function validateImportFields(next) {
+transactionSchema.pre('validate', function validateImportFields() {
   if (this.source === 'csv' && !this.importId) this.invalidate('importId', 'is required for imported transactions');
   if (this.source === 'csv' && !this.fingerprint) this.invalidate('fingerprint', 'is required for imported transactions');
-  next();
 });
 transactionSchema.index({ userId: 1, date: -1, _id: -1 });
 transactionSchema.index({ userId: 1, type: 1, date: -1 });
