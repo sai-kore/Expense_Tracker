@@ -209,7 +209,7 @@ Query: `from`/`to` date range (default today through 30 days; max 90 days), opti
 
 ## Virtual micro-savings (10)
 
-Savings entries are an append-only virtual earmark ledger. `allocation` increases reserved savings; `release` decreases it. Amounts are positive per entry, and net reserved savings cannot be negative. They do not move cash. Goal progress is the sum of net entries linked to the goal; deleting a goal with nonzero net balance returns `409 GOAL_HAS_BALANCE` until the user releases or reassigns it. Rules configure suggestions/automations, not bank transfers.
+Savings entries are an append-only virtual earmark ledger. `allocation` increases reserved savings; `release` decreases it. Amounts are positive per entry, and net reserved savings cannot be negative. They do not move cash. Goal progress is the sum of net entries linked to the goal; deleting a goal with nonzero net balance returns `409 GOAL_HAS_BALANCE` until the user releases or reassigns it. Rules configure virtual suggestions/allocations, not bank transfers. Manual allocations are initiated explicitly by the client. Round-up allocation amounts must equal the difference from the linked expense to the next configured step; a transaction can receive at most one round-up. Automated allocations from round-ups, low-spend streaks, and surplus recommendations share the configured daily savings limit. Low-spend rewards are accepted only when the preceding `streakDays` complete local days each spent at most 50% of the average daily expense in the 30 days before that streak, with at least seven expense records in that baseline. This is a transparent project heuristic, not a model.
 
 ### 23. `GET /savings` — Required
 
@@ -241,7 +241,7 @@ Full replacement body exactly as above. Validate booleans, supported step, strea
 
 ### 30. `POST /savings/allocations` — Required
 
-Body `{ "goalId":"665000000000000000000020", "amount":50, "source":"manual", "transactionId":null }`. `source` is `round_up|low_spend_streak|manual|surplus_recommendation`; transactionId required for round_up, forbidden otherwise unless defined by rule engine. Creates positive `allocation` ledger entry, checks actual cash minus existing reservations can cover the new earmark (409 `INSUFFICIENT_AVAILABLE_CASH` if known and insufficient), goal ownership, target policy, and idempotency key for trigger sources. Response `201` entry and new reserved total. This remains virtual and does not debit a bank account or create an expense.
+Body `{ "goalId":"665000000000000000000020", "amount":50, "source":"manual", "transactionId":null }`. `source` is `round_up|low_spend_streak|manual|surplus_recommendation`; `transactionId` is required for `round_up` and must be absent or `null` for other sources. Round-up amount is verified from the linked owned expense and configured step. `idempotencyKey` is required for `low_spend_streak` and `surplus_recommendation`; round-ups are unique by transaction ID. Creates a positive `allocation` ledger entry, checks actual cash minus existing reservations can cover the new earmark (`409 INSUFFICIENT_AVAILABLE_CASH` if known and insufficient), enforces active goal/target and the shared daily limit for automated sources, then returns `201` with `{entry,reservedSavings,goal}`. This is virtual: it does not debit a bank account or create an expense.
 
 ### 31. `GET /savings/entries` — Required
 
@@ -251,7 +251,7 @@ Query pagination plus optional `goalId,kind=allocation|release,source,from,to`. 
 
 Valid ObjectId; returns owned entry and goal reference, else `404`.
 
-**Release rule:** v1 exposes no standalone release endpoint; release operations are performed through the savings service (for goal completion/withdrawal workflow) and recorded as `kind:"release"`. If clients need manual release, add a separately versioned operation rather than overloading allocation with a negative amount.
+**Release limitation:** v1 has no public release/withdrawal operation. The ledger schema supports positive `kind:"release"` entries, but these can only be written by an internal workflow. Do not send negative allocations or claim that users can withdraw saved amounts through this API. Adding user-triggered releases requires an explicit API-contract change.
 
 ## Investment simulator (5)
 

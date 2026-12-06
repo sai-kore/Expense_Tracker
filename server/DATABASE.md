@@ -148,7 +148,7 @@ One rule configuration per user. Rules do not move money by themselves; only act
 |`roundUpToPaise`|Number|`1000`|allowed `100,500,1000,5000,10000` (₹1, ₹5, ₹10, ₹50, ₹100)|
 |`lowSpendStreakEnabled`|Boolean|`false`|—|
 |`streakDays`|Number|`3`|integer 2–30|
-|`dailySavingsLimitPaise`|Number|`10000`|safe integer ≥0 (₹100 default)|
+|`dailySavingsLimitPaise`|Number|`10000`|safe integer ≥0 (₹100 default); shared daily cap for automated allocation sources|
 |`createdAt`,`updatedAt`|Date|timestamps|UTC|
 
 Indexes: unique `{userId:1}`. Turning a rule on/off changes future eligible behavior only. Round-up formula in paise: `(ceil(expensePaise / stepPaise) * stepPaise) - expensePaise`; exact multiples yield zero. Enforce daily limit over local calendar day. Round-up triggered by transaction is idempotent per `(userId,triggerTransactionId,source)`.

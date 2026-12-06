@@ -1,0 +1,336 @@
+const mongoose = require('mongoose');
+const SavingsGoal = require('../models/SavingsGoal');
+const SavingsRule = require('../models/SavingsRule');
+const SavingsEntry = require('../models/SavingsEntry');
+const Transaction = require('../models/Transaction');
+const Profile = require('../models/Profile');
+const forecastService = require('./forecast.service');
+const { rupeesToPaise, paiseToRupees } = require('../utils/money');
+const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone, utcCalendarDate } = require('../utils/date');
+const { parsePagination, paginationMeta } = require('../utils/pagination');
+const { HttpError } = require('../utils/errors');
+
+const DEFAULT_RULES = Object.freeze({
+  roundUpEnabled: false,
+  roundUpTo: 10,
+  lowSpendStreakEnabled: false,
+  streakDays: 3,
+  dailySavingsLimit: 100,
+});
+const ROUND_UP_STEPS_PAISE = new Set([100, 500, 1000, 5000, 10000]);
+const mutationQueues = new Map();
+
+// Serialize balance-sensitive writes per user within this API process. MongoDB's unique indexes
+// remain the final guard for duplicate idempotency keys and duplicate transaction round-ups.
+async function withUserLock(userId, work) {
+  const key = String(userId);
+  const previous = mutationQueues.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  mutationQueues.set(key, current);
+  await previous;
+  try { return await work(); }
+  finally {
+    release();
+    if (mutationQueues.get(key) === current) mutationQueues.delete(key);
+  }
+}
+
+async function userContext(userId) {
+  const profile = await Profile.findOne({ userId }).lean();
+  return { profile, timezone: profile?.timezone || DEFAULT_TIMEZONE };
+}
+
+function goalDto(goal, savedPaise = 0) {
+  const targetPaise = goal.targetAmountPaise;
+  return {
+    id: String(goal._id), name: goal.name,
+    targetAmount: paiseToRupees(targetPaise),
+    savedAmount: paiseToRupees(savedPaise),
+    remainingAmount: paiseToRupees(Math.max(0, targetPaise - savedPaise)),
+    ...(goal.deadline ? { deadline: new Date(goal.deadline).toISOString().slice(0, 10) } : {}),
+    status: goal.status,
+  };
+}
+
+function ruleDto(rule) {
+  return {
+    roundUpEnabled: rule?.roundUpEnabled ?? DEFAULT_RULES.roundUpEnabled,
+    roundUpTo: (rule?.roundUpToPaise ?? 1000) / 100,
+    lowSpendStreakEnabled: rule?.lowSpendStreakEnabled ?? DEFAULT_RULES.lowSpendStreakEnabled,
+    streakDays: rule?.streakDays ?? DEFAULT_RULES.streakDays,
+    dailySavingsLimit: paiseToRupees(rule?.dailySavingsLimitPaise ?? 10000),
+  };
+}
+
+function entryDto(entry) {
+  return {
+    id: String(entry._id), goalId: String(entry.goalId), kind: entry.kind,
+    amount: paiseToRupees(entry.amountPaise), source: entry.source,
+    ...(entry.triggerTransactionId ? { transactionId: String(entry.triggerTransactionId) } : {}),
+    createdAt: new Date(entry.createdAt).toISOString(), note: entry.note || '',
+  };
+}
+
+async function balancesByGoal(userId, goalIds = undefined) {
+  const match = { userId: new mongoose.Types.ObjectId(userId) };
+  if (goalIds) match.goalId = { $in: goalIds.map((id) => new mongoose.Types.ObjectId(id)) };
+  const rows = await SavingsEntry.aggregate([
+    { $match: match },
+    { $group: { _id: '$goalId', balancePaise: { $sum: { $cond: [{ $eq: ['$kind', 'allocation'] }, '$amountPaise', { $multiply: ['$amountPaise', -1] }] } } } },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), Math.max(0, row.balancePaise)]));
+}
+
+async function totalReserved(userId) {
+  const rows = await SavingsEntry.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+    { $group: { _id: null, balancePaise: { $sum: { $cond: [{ $eq: ['$kind', 'allocation'] }, '$amountPaise', { $multiply: ['$amountPaise', -1] }] } } } },
+  ]);
+  return Math.max(0, rows[0]?.balancePaise || 0);
+}
+
+async function getOverview(userId) {
+  const { profile, timezone } = await userContext(userId);
+  const now = new Date();
+  const month = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit' }).format(now);
+  const { start, endExclusive } = monthRangeForTimezone(month, timezone);
+  const [reservedPaise, actualCashPaise, goalsCount, monthly] = await Promise.all([
+    totalReserved(userId),
+    forecastService.getActualCash(userId, profile, timezone, now),
+    SavingsGoal.countDocuments({ userId, status: { $ne: 'archived' } }),
+    SavingsEntry.aggregate([
+      { $match: { userId: new mongoose.Types.ObjectId(userId), createdAt: { $gte: start, $lt: endExclusive } } },
+      { $group: { _id: '$kind', totalPaise: { $sum: '$amountPaise' } } },
+    ]),
+  ]);
+  const amounts = Object.fromEntries(monthly.map((row) => [row._id, row.totalPaise]));
+  return {
+    reservedSavings: paiseToRupees(reservedPaise),
+    availableCash: actualCashPaise === null ? null : paiseToRupees(Math.max(0, actualCashPaise - reservedPaise)),
+    goalsCount,
+    monthlyAllocated: paiseToRupees(amounts.allocation || 0),
+    monthlyReleased: paiseToRupees(amounts.release || 0),
+  };
+}
+
+async function listGoals(userId, query) {
+  const { page, limit, skip } = parsePagination(query);
+  const [goals, total] = await Promise.all([
+    SavingsGoal.find({ userId }).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
+    SavingsGoal.countDocuments({ userId }),
+  ]);
+  const balances = await balancesByGoal(userId, goals.map((goal) => goal._id));
+  return { items: goals.map((goal) => goalDto(goal, balances.get(String(goal._id)) || 0)), pagination: paginationMeta(page, limit, total) };
+}
+
+async function assertDeadline(userId, value) {
+  if (!value) return undefined;
+  const { timezone } = await userContext(userId);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  if (value < today) throw new HttpError(422, 'VALIDATION_ERROR', 'Goal deadline cannot be before today');
+  return utcCalendarDate(value);
+}
+
+async function createGoal(userId, body) {
+  const deadline = body.deadline ? await assertDeadline(userId, body.deadline) : undefined;
+  const goal = await SavingsGoal.create({
+    userId, name: body.name, targetAmountPaise: rupeesToPaise(body.targetAmount),
+    ...(deadline ? { deadline } : {}), status: 'active',
+  });
+  return goalDto(goal, 0);
+}
+
+async function updateGoal(userId, id, body) {
+  const goal = await SavingsGoal.findOne({ _id: id, userId });
+  if (!goal) throw new HttpError(404, 'NOT_FOUND', 'Savings goal was not found');
+  const savedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+  const targetPaise = body.targetAmount === undefined ? goal.targetAmountPaise : rupeesToPaise(body.targetAmount);
+  const status = body.status === undefined ? goal.status : body.status;
+  if (targetPaise < savedPaise && status !== 'archived') {
+    throw new HttpError(409, 'GOAL_TARGET_BELOW_SAVED', 'Goal target cannot be lower than its saved amount');
+  }
+  if (status === 'completed' && savedPaise < targetPaise) {
+    throw new HttpError(409, 'GOAL_NOT_FUNDED', 'A goal can be completed only after reaching its target');
+  }
+  if (body.name !== undefined) goal.name = body.name;
+  if (body.targetAmount !== undefined) goal.targetAmountPaise = targetPaise;
+  if (body.deadline !== undefined) goal.deadline = body.deadline === null ? undefined : await assertDeadline(userId, body.deadline);
+  if (body.status !== undefined) goal.status = status;
+  await goal.save();
+  return goalDto(goal, savedPaise);
+}
+
+async function deleteGoal(userId, id) {
+  const goal = await SavingsGoal.findOne({ _id: id, userId });
+  if (!goal) throw new HttpError(404, 'NOT_FOUND', 'Savings goal was not found');
+  const savedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+  if (savedPaise > 0) throw new HttpError(409, 'GOAL_HAS_BALANCE', 'Release the goal balance before deleting it');
+  await SavingsGoal.deleteOne({ _id: goal._id, userId });
+  return { deleted: true };
+}
+
+async function getRules(userId) {
+  return ruleDto(await SavingsRule.findOne({ userId }).lean());
+}
+
+async function putRules(userId, body) {
+  const roundUpToPaise = rupeesToPaise(body.roundUpTo);
+  if (!ROUND_UP_STEPS_PAISE.has(roundUpToPaise)) throw new HttpError(422, 'VALIDATION_ERROR', 'roundUpTo must be 1, 5, 10, 50, or 100 rupees');
+  const dailySavingsLimitPaise = rupeesToPaise(body.dailySavingsLimit, { allowZero: true });
+  const rule = await SavingsRule.findOneAndUpdate(
+    { userId },
+    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise }, $setOnInsert: { userId } },
+    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+  ).lean();
+  return ruleDto(rule);
+}
+
+async function assertAutomatedDailyLimit(userId, timezone, amountPaise, rules) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const { start, endExclusive } = dateRangeForLocalDay(today, timezone);
+  const rows = await SavingsEntry.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(userId), kind: 'allocation', source: { $ne: 'manual' }, createdAt: { $gte: start, $lt: endExclusive } } },
+    { $group: { _id: null, totalPaise: { $sum: '$amountPaise' } } },
+  ]);
+  const usedPaise = rows[0]?.totalPaise || 0;
+  if (amountPaise > Math.max(0, rules.dailySavingsLimitPaise - usedPaise)) {
+    throw new HttpError(409, 'DAILY_SAVINGS_LIMIT', 'Allocation exceeds the configured daily savings limit');
+  }
+}
+
+function shiftCalendarDate(dateText, days) {
+  const [year, month, day] = dateText.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+}
+
+function localDateString(date, timezone) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const values = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+async function assertLowSpendStreak(userId, timezone, streakDays) {
+  const today = localDateString(new Date(), timezone);
+  const streakStart = shiftCalendarDate(today, -streakDays);
+  const baselineStart = shiftCalendarDate(streakStart, -30);
+  const { start } = dateRangeForLocalDay(baselineStart, timezone);
+  const { endExclusive } = dateRangeForLocalDay(today, timezone);
+  const expenses = await Transaction.find({
+    userId, type: 'expense', date: { $gte: start, $lt: endExclusive },
+  }).select('date amountPaise').lean();
+  const byDay = new Map();
+  for (const item of expenses) {
+    const day = localDateString(item.date, timezone);
+    const value = byDay.get(day) || { total: 0, count: 0 };
+    value.total += item.amountPaise;
+    value.count += 1;
+    byDay.set(day, value);
+  }
+  let baselineTotalPaise = 0;
+  let baselineTransactionCount = 0;
+  for (let offset = 30; offset > 0; offset -= 1) {
+    const value = byDay.get(shiftCalendarDate(streakStart, -offset));
+    if (value) { baselineTotalPaise += value.total; baselineTransactionCount += value.count; }
+  }
+  if (baselineTransactionCount < 7 || baselineTotalPaise <= 0) {
+    throw new HttpError(409, 'LOW_SPEND_HISTORY_INSUFFICIENT', 'At least seven expense records in the 30-day baseline are required to verify a low-spend streak');
+  }
+  const averageDailyPaise = baselineTotalPaise / 30;
+  for (let offset = 0; offset < streakDays; offset += 1) {
+    const day = shiftCalendarDate(streakStart, offset);
+    const spentPaise = byDay.get(day)?.total || 0;
+    if (spentPaise > averageDailyPaise * 0.5) {
+      throw new HttpError(409, 'LOW_SPEND_STREAK_NOT_MET', `Spending on ${day} exceeded half of the preceding 30-day daily average`);
+    }
+  }
+}
+
+async function createAllocation(userId, body) {
+  return withUserLock(userId, async () => {
+    const goal = await SavingsGoal.findOne({ _id: body.goalId, userId });
+    if (!goal) throw new HttpError(404, 'NOT_FOUND', 'Savings goal was not found');
+    if (goal.status !== 'active') throw new HttpError(409, 'GOAL_NOT_ACTIVE', 'Allocations can only be added to active goals');
+    const amountPaise = rupeesToPaise(body.amount);
+    const currentSavedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+    if (amountPaise > goal.targetAmountPaise - currentSavedPaise) {
+      throw new HttpError(409, 'GOAL_TARGET_EXCEEDED', 'Allocation would exceed the goal target');
+    }
+    const rule = await SavingsRule.findOne({ userId }).lean();
+    let transaction;
+    if (body.source === 'round_up') {
+      if (!rule?.roundUpEnabled) throw new HttpError(409, 'ROUND_UP_DISABLED', 'Enable the round-up rule before creating a round-up allocation');
+      transaction = await Transaction.findOne({ _id: body.transactionId, userId });
+      if (!transaction) throw new HttpError(404, 'NOT_FOUND', 'Transaction was not found');
+      if (transaction.type !== 'expense') throw new HttpError(422, 'VALIDATION_ERROR', 'Round-ups can only be linked to expense transactions');
+      const step = rule.roundUpToPaise;
+      const expectedRoundUpPaise = (step - (transaction.amountPaise % step)) % step;
+      if (expectedRoundUpPaise === 0 || amountPaise !== expectedRoundUpPaise) {
+        throw new HttpError(422, 'VALIDATION_ERROR', 'Round-up amount must equal the amount needed to reach the next configured step');
+      }
+    } else if (body.source === 'low_spend_streak') {
+      if (!rule?.lowSpendStreakEnabled) throw new HttpError(409, 'LOW_SPEND_STREAK_DISABLED', 'Enable the low-spend streak rule before allocating this reward');
+    }
+    const { profile, timezone } = await userContext(userId);
+    if (body.source === 'low_spend_streak') await assertLowSpendStreak(userId, timezone, rule.streakDays);
+    if (body.source !== 'manual') await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule || { dailySavingsLimitPaise: 10000 });
+    const reservedPaise = await totalReserved(userId);
+    const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
+    if (actualCashPaise !== null && amountPaise > Math.max(0, actualCashPaise - reservedPaise)) {
+      throw new HttpError(409, 'INSUFFICIENT_AVAILABLE_CASH', 'Available cash is insufficient for this savings allocation');
+    }
+    const entryData = {
+      userId, goalId: goal._id, kind: 'allocation', amountPaise,
+      source: body.source,
+      ...(transaction ? { triggerTransactionId: transaction._id } : {}),
+      ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
+      note: body.note || '',
+    };
+    let entry;
+    try { entry = await SavingsEntry.create(entryData); }
+    catch (err) {
+      if (err.code === 11000) throw new HttpError(409, 'DUPLICATE_ALLOCATION', 'This savings allocation has already been recorded');
+      throw err;
+    }
+    const newSavedPaise = currentSavedPaise + amountPaise;
+    if (newSavedPaise >= goal.targetAmountPaise) {
+      goal.status = 'completed';
+      await goal.save();
+    }
+    return { entry: entryDto(entry), reservedSavings: paiseToRupees(reservedPaise + amountPaise), goal: goalDto(goal, newSavedPaise) };
+  });
+}
+
+async function listEntries(userId, query) {
+  const { page, limit, skip } = parsePagination(query);
+  const { timezone } = await userContext(userId);
+  const filter = { userId };
+  if (query.goalId) filter.goalId = query.goalId;
+  if (query.kind) filter.kind = query.kind;
+  if (query.source) filter.source = query.source;
+  if (query.from || query.to) {
+    filter.createdAt = {
+      ...(query.from ? { $gte: dateRangeForLocalDay(query.from, timezone).start } : {}),
+      ...(query.to ? { $lt: dateRangeForLocalDay(query.to, timezone).endExclusive } : {}),
+    };
+  }
+  const [entries, total] = await Promise.all([
+    SavingsEntry.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
+    SavingsEntry.countDocuments(filter),
+  ]);
+  return { items: entries.map(entryDto), pagination: paginationMeta(page, limit, total) };
+}
+
+async function getEntry(userId, id) {
+  const entry = await SavingsEntry.findOne({ _id: id, userId }).lean();
+  if (!entry) throw new HttpError(404, 'NOT_FOUND', 'Savings entry was not found');
+  return entryDto(entry);
+}
+
+module.exports = {
+  getOverview, listGoals, createGoal, updateGoal, deleteGoal,
+  getRules, putRules, createAllocation, listEntries, getEntry,
+  // Used by tests and future rule-trigger workflows.
+  DEFAULT_RULES,
+};
