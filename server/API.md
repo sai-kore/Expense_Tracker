@@ -257,15 +257,15 @@ Valid ObjectId; returns owned entry and goal reference, else `404`.
 
 ### 33. `GET /investment-options` — Required
 
-Returns server-maintained catalog and assumptions, e.g. `{id:"index_fund",label:"Broad index fund",annualReturnScenarios:{conservative:4,moderate:8,optimistic:12},riskLevel:"high",disclaimer:"Illustrative assumptions only."}`. Supported exposure `index_fund|liquid_fund|digital_gold`; contribution cadence `monthly` is a method, not an asset class. No live prices or product recommendations are implied.
+Returns the authenticated user-facing, server-maintained catalog for `index_fund`, `liquid_fund`, and `digital_gold`. Each item includes `id,label,annualReturnScenarios,riskLevel,description,disclaimer`. Rates are percentages and are explicitly illustrative assumptions; they are not live prices, fund quotes, or personalized product recommendations. `monthly` is a contribution cadence, not an asset class.
 
 ### 34. `POST /investment-simulations` — Required
 
-Body `{ "monthlyAmount":500, "durationMonths":12, "optionId":"index_fund", "scenario":"moderate", "contributionTiming":"beginning" }`. Amount >0; duration 1–600; scenario `conservative|moderate|optimistic`; timing `beginning|end`. Annual return is selected from server catalog, not a client-supplied arbitrary number. Uses monthly rate `(1+annualRate)^(1/12)-1` and annuity FV (beginning timing multiplies by `1+i`). Stores assumptions/results as a historical simulation only. Response `201`: `{id,optionId,monthlyAmount, durationMonths,annualReturnAssumption,investedAmount,estimatedValue,estimatedGain,riskLevel,createdAt,disclaimer}`. Guardrail result may include `liquidityWarning`; simulation is still non-mutating.
+Body `{ "monthlyAmount":500, "durationMonths":12, "optionId":"index_fund", "scenario":"moderate", "contributionTiming":"beginning" }`. Amount >0; duration 1–600; scenario `conservative|moderate|optimistic`; timing `beginning|end` (defaults to `end`). Annual return is selected from the server catalog, never from a client-supplied rate. Uses effective monthly rate `(1+annualRate)^(1/12)-1` and annuity FV; beginning contributions multiply by `(1+i)`. Results round to the nearest paise and reject values outside the safe money range. Stores frozen assumptions and results as a historical simulation only. Response `201` includes `{id,optionId,scenario,contributionTiming,monthlyAmount,durationMonths,annualReturnAssumption,investedAmount,estimatedValue,estimatedGain,riskLevel,formulaVersion,createdAt,disclaimer}` and may include `liquidityWarning` when known actual cash minus virtual savings reservations and planned essential expenses over the next 30 days is below the proposed monthly contribution. The warning is informational; the simulation remains available and does not mutate cash, transactions, savings, or holdings.
 
 ### 35. `GET /investment-simulations` — Required
 
-Pagination; optional `from,to,optionId`. Returns user's simulations newest first with summary values.
+Pagination; optional inclusive local-calendar `from,to` dates and `optionId`. Returns only the authenticated user’s saved simulations newest first, including the frozen assumptions and summary values.
 
 ### 36. `GET /investment-simulations/:id` — Required
 

@@ -11,6 +11,7 @@ const createTransactionRoutes = require('./routes/transactions.routes');
 const createAnalyticsRoutes = require('./routes/analytics.routes');
 const createExpensesRoutes = require('./routes/expenses.routes');
 const createSavingsRoutes = require('./routes/savings.routes');
+const createInvestmentRoutes = require('./routes/investment.routes');
 
 function createApp({ env = getEnv() } = {}) {
   const app = express();
@@ -30,6 +31,7 @@ function createApp({ env = getEnv() } = {}) {
   app.use('/api/v1/analytics', createAnalyticsRoutes({ env }));
   app.use('/api/v1/expenses', createExpensesRoutes({ env }));
   app.use('/api/v1/savings', createSavingsRoutes({ env }));
+  app.use('/api/v1', createInvestmentRoutes({ env }));
   app.use('/api/v1', notFoundHandler);
 
   app.use(notFoundHandler);
