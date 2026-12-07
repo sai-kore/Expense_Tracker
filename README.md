@@ -4,7 +4,7 @@ SmartFin is a student-focused finance backend for tracking expenses, planning bu
 
 ## Current project status
 
-The `/api/v1` backend contract contains 43 authenticated or public operations across onboarding, transactions, budgets, analytics, savings, simulations, health, liquidity, alerts, and what-if scenarios. The route groups are implemented and covered by automated unit/integration tests. See [`API.md`](./API.md) for request/response details and [`DATABASE.md`](./DATABASE.md) for persistence rules.
+The `/api/v1` backend contract contains 44 authenticated or public operations across onboarding, transactions, budgets, analytics, savings, simulations, health, liquidity, alerts, and what-if scenarios. The route groups are implemented and covered by automated unit/integration tests. See [`API.md`](./API.md) for request/response details, [`DATABASE.md`](./DATABASE.md) for persistence rules, and [`FRONTEND_GUIDE.md`](./FRONTEND_GUIDE.md) for the frontend integration handoff.
 
 The project uses transparent calculations and rules. It does **not** currently train or serve a Python/scikit-learn model, automatically infer transaction categories, or claim to detect impulse spending. Unusual-spending alerts are rule-based. Micro-savings and investment features are simulations; no money is transferred or invested.
 
@@ -19,7 +19,7 @@ The project uses transparent calculations and rules. It does **not** currently t
 
 ### Known product boundaries
 
-- There is no public savings release/withdrawal operation in the fixed 43-operation v1 API. A positive virtual savings balance cannot currently be released through the API.
+- The public savings release operation appends a positive release to the virtual ledger and updates available cash; it does not move money through a bank.
 - Round-up and low-spend allocations are initiated by the client through the savings API; they do not trigger a bank transfer.
 - Investment returns are illustrative assumptions, not live product data, guarantees, personalized recommendations, or actual holdings.
 - Alerts are refreshed from current analytics when `GET /alerts` is called. Financial health, anomaly, savings, and liquidity scores/signals are project heuristics, not validated financial standards.
@@ -44,13 +44,13 @@ Base URL: `http://localhost:5000/api/v1`.
 | Transactions and CSV import | 6 |
 | Budgets | 4 |
 | Analytics and upcoming expenses | 6 |
-| Savings | 10 |
+| Savings | 11 |
 | Investment options and simulations | 5 |
 | Financial health | 1 |
 | Liquidity risk | 1 |
 | Alerts | 3 |
 | What-if | 1 |
-| **Total** | **43** |
+| **Total** | **44** |
 
 All paths, schemas, validation rules, response shapes, and errors are documented in [`API.md`](./API.md).
 
@@ -80,7 +80,7 @@ The API listens on port `5000` by default. Check it with:
 curl -i http://localhost:5000/healthz
 ```
 
-The frontend must send requests with credentials enabled so the browser includes the session cookie. Its origin must appear in `FRONTEND_ORIGINS`.
+The frontend must send requests with credentials enabled so the browser includes the session cookie. Its exact origin must appear in `FRONTEND_ORIGINS`. Use `COOKIE_SAME_SITE=lax` for same-site hosting or `none` over HTTPS for cross-site hosting; browser third-party-cookie policy can still block cross-site cookies. The frontend must never store or send the JWT itself.
 
 ```js
 fetch('http://localhost:5000/api/v1/auth/me', {
@@ -89,6 +89,10 @@ fetch('http://localhost:5000/api/v1/auth/me', {
 ```
 
 For unsafe browser requests, send a same-site `Origin` or `Referer` that matches the configured allowlist. See `config/cors.js` and `middleware/csrfProtect.js`.
+
+## Latest verification
+
+Last verified on 2026-12-07: **13 Jest suites passed, 47 tests passed** using the isolated MongoDB test container. Run the full test command below after pulling later changes.
 
 ## Run the full test suite
 
@@ -125,3 +129,6 @@ docker stop expensetracker-test-db
 - [`API.md`](./API.md): complete `/api/v1` contract
 - [`DATABASE.md`](./DATABASE.md): models, indexes, and derived-value rules
 - [`FileStructure.md`](./FileStructure.md): server layout
+- [`FRONTEND_GUIDE.md`](./FRONTEND_GUIDE.md): frontend workflows, API integration rules, and known product boundaries
+
+For cross-site frontend/API hosting, set `COOKIE_SAME_SITE=none` and use HTTPS. Same-site deployments should keep `COOKIE_SAME_SITE=lax`. Browser third-party-cookie restrictions may still affect cross-site sessions.
