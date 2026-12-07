@@ -12,6 +12,10 @@ const createAnalyticsRoutes = require('./routes/analytics.routes');
 const createExpensesRoutes = require('./routes/expenses.routes');
 const createSavingsRoutes = require('./routes/savings.routes');
 const createInvestmentRoutes = require('./routes/investment.routes');
+const createHealthRoutes = require('./routes/health.routes');
+const createRiskRoutes = require('./routes/risk.routes');
+const createAlertsRoutes = require('./routes/alerts.routes');
+const createWhatIfRoutes = require('./routes/whatif.routes');
 
 function createApp({ env = getEnv() } = {}) {
   const app = express();
@@ -32,6 +36,10 @@ function createApp({ env = getEnv() } = {}) {
   app.use('/api/v1/expenses', createExpensesRoutes({ env }));
   app.use('/api/v1/savings', createSavingsRoutes({ env }));
   app.use('/api/v1', createInvestmentRoutes({ env }));
+  app.use('/api/v1', createHealthRoutes({ env }));
+  app.use('/api/v1', createRiskRoutes({ env }));
+  app.use('/api/v1', createAlertsRoutes({ env }));
+  app.use('/api/v1', createWhatIfRoutes({ env }));
   app.use('/api/v1', notFoundHandler);
 
   app.use(notFoundHandler);

@@ -211,9 +211,10 @@ User-visible informational alerts generated from owned financial data.
 |`sourceRef`|Object|unset|`{kind, id}` points to owned `Transaction`, `Budget`, `Profile` plan, or computed report; not an authorization substitute|
 |`dedupeKey`|String|unset|stable key to avoid duplicate active alerts for same event|
 |`readAt`|Date|unset|UTC; null/unset means unread|
+|`dismissedAt`|Date|unset|UTC; set to soft-dismiss and suppress from API lists|
 |`createdAt`,`updatedAt`|Date|timestamps|UTC|
 
-Indexes: `{userId:1,createdAt:-1}`; `{userId:1,readAt:1,createdAt:-1}`; unique partial `{userId:1,dedupeKey:1}` when key exists. Alerts are scoped/deleted by owner. They are advisory signals, not proof of fraud/impulse spending or regulated financial advice.
+Indexes: `{userId:1,createdAt:-1}`; `{userId:1,readAt:1,createdAt:-1}`; unique partial `{userId:1,dedupeKey:1}` when key exists. Alerts are scoped by owner. User dismissal is a soft-dismiss so a derived alert is not recreated on the next list refresh. The list operation materializes derived alerts idempotently from current analytics and alert sources. They are advisory signals, not proof of fraud/impulse spending or regulated financial advice.
 
 ## Derived values (do not persist as authoritative balances)
 

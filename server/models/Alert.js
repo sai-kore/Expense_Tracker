@@ -14,6 +14,7 @@ const alertSchema = new mongoose.Schema({
   sourceRef: { type: sourceRefSchema },
   dedupeKey: { type: String, trim: true, maxlength: 200 },
   readAt: { type: Date },
+  dismissedAt: { type: Date },
 }, { timestamps: true, strict: 'throw', versionKey: false });
 
 alertSchema.index({ userId: 1, createdAt: -1 });

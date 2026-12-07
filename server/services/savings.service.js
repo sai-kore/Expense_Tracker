@@ -181,7 +181,7 @@ async function putRules(userId, body) {
   const rule = await SavingsRule.findOneAndUpdate(
     { userId },
     { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise }, $setOnInsert: { userId } },
-    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
   ).lean();
   return ruleDto(rule);
 }

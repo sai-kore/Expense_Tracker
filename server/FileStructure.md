@@ -18,10 +18,11 @@ ExpenseTracker/server/
 │   ├── csrfProtect.js              # Origin/Referer allowlist check
 │   └── rateLimiter.js              # Express-rate-limit instances
 │
-├── models/                         # 9 Mongoose schemas
+├── models/                         # 10 Mongoose schemas
 │   ├── User.js
 │   ├── Profile.js                  # monthlyAllowance, fixedExpenses[], openingBalance
 │   ├── Transaction.js              # amount in paise, fingerprint field
+│   ├── ImportBatch.js              # CSV import summary and dedup metadata
 │   ├── Budget.js
 │   ├── SavingsGoal.js
 │   ├── SavingsRule.js              # roundUp, lowSpendStreak config
@@ -38,7 +39,10 @@ ExpenseTracker/server/
 │   ├── savings.validator.js
 │   ├── investment.validator.js
 │   ├── analytics.validator.js
-│   └── whatif.validator.js
+│   ├── whatif.validator.js
+│   ├── health.validator.js
+│   ├── risk.validator.js
+│   └── alerts.validator.js
 │
 ├── routes/                         # 12 route files wired to controllers
 │   ├── auth.routes.js              # /auth — 4 endpoints
@@ -56,7 +60,7 @@ ExpenseTracker/server/
 │
 ├── controllers/                    # 12 controllers — HTTP in/out only
 │
-├── services/                       # 14 service files — all business logic
+├── services/                       # 15 service files — all business logic
 │   ├── csv.service.js              # CSV parse, validate, fingerprint, import
 │   ├── forecast.service.js         # Cash runway & month-end projection
 │   ├── anomaly.service.js          # Rule-based unusual spend detection
@@ -86,4 +90,6 @@ ExpenseTracker/server/
         ├── auth.test.js
         ├── transactions.test.js
         ├── savings.test.js
-        └── analytics.test.js
+        ├── analytics.test.js
+        ├── investment.test.js
+        └── stage9.test.js
