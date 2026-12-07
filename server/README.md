@@ -126,6 +126,8 @@ docker stop expensetracker-test-db
 
 ## Project documentation
 
+- [`ARCHITECTURE.md`](./ARCHITECTURE.md): component architecture, feature inventory, data flows, and design boundaries
+
 - [`API.md`](./API.md): complete `/api/v1` contract
 - [`DATABASE.md`](./DATABASE.md): models, indexes, and derived-value rules
 - [`FileStructure.md`](./FileStructure.md): server layout
