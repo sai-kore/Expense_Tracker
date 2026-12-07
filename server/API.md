@@ -8,7 +8,7 @@ This contract defines **44 operations**. All money sent to or returned by the AP
 
 ### Authentication and transport
 
-Authentication uses a signed JWT in an `HttpOnly`, `Secure` in production, `SameSite` cookie named `smartfin_token` (configurable with `COOKIE_SAME_SITE=lax|none`; `none` also forces `Secure`). Use `none` for cross-site frontend/API deployments over HTTPS; browser third-party-cookie policies may still apply. Browser requests use `credentials: "include"`; CORS allows only configured origins with credentials. Never put a token in JSON, local storage, a URL, or logs. Login and registration set the cookie; logout clears it. Mutating cookie-authenticated browser requests are protected by an Origin/Referer allowlist. This backend does not issue a synchronizer CSRF token; browser requests must include an allowed Origin or Referer, while origin-less non-browser clients are accepted. Passwords are hashed with bcrypt. Public routes are marked explicitly below.
+Authentication uses a signed JWT in an `HttpOnly`, `Secure` in production, `SameSite` cookie named `smartfin_token` (configurable with `COOKIE_SAME_SITE=lax|none`; `none` also forces `Secure`). Use `none` for cross-site frontend/API deployments over HTTPS; browser third-party-cookie policies may still apply. Browser requests use `credentials: "include"`; CORS allows only configured origins with credentials. Never put a token in JSON, local storage, a URL, or logs. Login and registration set the cookie; logout increments the user’s `authVersion`, revoking all previously issued sessions, and clears the cookie. Mutating cookie-authenticated browser requests are protected by an Origin/Referer allowlist. This backend does not issue a synchronizer CSRF token; browser requests must include an allowed Origin or Referer, while origin-less non-browser clients are accepted. Passwords are hashed with bcrypt. Public routes are marked explicitly below.
 
 ### Response envelope
 
@@ -27,7 +27,7 @@ Errors use one shape. Validation errors are `422`; malformed JSON/query syntax i
 }
 ```
 
-Status/code mapping: `400 BAD_REQUEST`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `413 FILE_TOO_LARGE`, `422 VALIDATION_ERROR`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. Do not expose stack traces, database messages, secrets, or whether an unowned ID exists. For unowned resources return `404` to avoid ID enumeration. Zod validates params, query, JSON body, and CSV mapping; unknown body keys are rejected (except explicitly documented extension metadata). Amounts must be finite, positive unless a field explicitly permits zero, and represent no more than two decimal places. IDs must be valid MongoDB ObjectIds.
+Status/code mapping: `400 BAD_REQUEST`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `413 FILE_TOO_LARGE`, `422 VALIDATION_ERROR`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. Domain codes include `EMAIL_EXISTS`, `INVALID_CREDENTIALS`, `PROFILE_NOT_FOUND`, `OPENING_BALANCE_LOCKED`, `BUDGET_EXISTS`, `SAVINGS_DEPENDENCY`, goal errors (`GOAL_TARGET_BELOW_SAVED`, `GOAL_NOT_FUNDED`, `GOAL_HAS_BALANCE`, `GOAL_NOT_ACTIVE`, `GOAL_TARGET_EXCEEDED`), savings errors (`INSUFFICIENT_AVAILABLE_CASH`, `INSUFFICIENT_SAVINGS_BALANCE`, `DUPLICATE_ALLOCATION`, `DUPLICATE_SAVINGS_ENTRY`, `DAILY_SAVINGS_LIMIT`), and rule errors (`ROUND_UP_DISABLED`, `LOW_SPEND_STREAK_DISABLED`, `LOW_SPEND_HISTORY_INSUFFICIENT`, `LOW_SPEND_STREAK_NOT_MET`). Do not expose stack traces, database messages, secrets, or whether an unowned ID exists. For unowned resources return `404` to avoid ID enumeration. Zod validates params, query, JSON body, and CSV mapping; unknown body keys are rejected (except explicitly documented extension metadata). Amounts must be finite, positive unless a field explicitly permits zero, and represent no more than two decimal places. IDs must be valid MongoDB ObjectIds.
 
 ### Pagination, dates, and ownership
 
@@ -110,7 +110,7 @@ Body: `{ "email":"asha@example.com", "password":"StrongPass123!" }`. Invalid cre
 
 ### 3. `POST /auth/logout` — Required
 
-No body/query. Revokes the active session if session tracking is enabled and clears cookie with matching attributes. Idempotent. Response: `{ "success":true, "data":{ "loggedOut":true } }`.
+No body/query. Increments the user’s `authVersion`, revoking all previously issued sessions, and clears the cookie with matching attributes. Repeating logout while authenticated is safe. Response: `{ "success":true, "data":{ "loggedOut":true } }`.
 
 ### 4. `GET /auth/me` — Required
 
@@ -158,7 +158,7 @@ No body. Deletes an owned transaction. If ledger allocations were triggered by i
 
 ### 12. `POST /transactions/import` — Required
 
-Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from supported formats. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. An exact retry of the same file with the same resolved mapping and date format returns the prior result without re-posting rows. Repeated identical-looking rows within one file are kept as separate transactions. Response example: `{ "success":true,"data":{"imported":42,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Import and transaction records are user-scoped; file is not retained after processing.
+Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as a JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD-MM-YYYY`, or `MM-DD-YYYY`. ISO timestamp dates are also accepted. The importer requires one amount column and one type/direction column; separate Debit/Credit columns and two-digit-year or month-name dates need preprocessing. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. An exact retry of the same file bytes with the same resolved mapping and date format returns stored row outcomes without posting again. Identical-looking rows at different row positions remain separate transactions. Response example: `{ "success":true,"data":{"imported":42,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Import and transaction records are user-scoped; the file is not retained after processing.
 
 ## Budgets (4)
 
@@ -198,7 +198,7 @@ Query: `from=YYYY-MM` and `to=YYYY-MM` (inclusive, max 24 months), optional `met
 
 ### 20. `GET /analytics/forecast` — Required
 
-Query `month`; only current or future month. Returns `{month,asOf,currentActualCash,expectedRemainingIncome,predictedRemainingExpenses,predictedMonthEndCash,shortageRisk,method,assumptions}`. `shortageRisk` is `low|moderate|high|insufficient_data`; method/assumptions must state baseline (e.g. historical daily average) and history window. Planned income appears only as expected remaining income. A forecast never alters cash.
+Query `month`; only current or future month. Returns `{month,asOf,currentActualCash,expectedRemainingIncome,predictedRemainingExpenses,predictedMonthEndCash,shortageRisk,method,assumptions,dataQuality}`. Historical spending estimates form the baseline; upcoming essential fixed expenses are included as a minimum when they exceed that estimate, avoiding additive double-counting when history already contains similar bills. Assumptions identify the method, history window, and horizon. Planned income appears only as expected remaining income. `shortageRisk` is `low|moderate|high|insufficient_data`. A forecast never alters cash.
 
 ### 21. `GET /analytics/anomalies` — Required
 
@@ -304,7 +304,7 @@ No body; soft-dismisses an owned alert, returns `{ "success":true,"data":{"delet
 
 ### 44. `POST /what-if` — Required
 
-Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount is positive rupees per month; `durationMonths` is 1–12 (default 1); `allowance_delay` may include `delayDays` 1–90 (default 30). Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend,upcomingEssentialExpenses},scenario:{type,amount,durationMonths,delayDays?},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning,estimatedRunwayDays},emergencyActions,recommendations,assumptions}`. Emergency actions include essential expenses to protect, whether suggested contributions should pause, optional fixed expenses to review, and estimated days remaining. Extra expense and income reduction model a recurring monthly shock over the duration; allowance delay models one postponed allowance; savings increase models virtual earmarking, not a cash outflow. Only the current-month occurrence adjusts predicted current month-end cash. Unknown actual cash remains `null`. Does not persist a transaction, savings entry, investment, or alert.
+Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount is positive rupees per month; `durationMonths` is 1–12 (default 1); `allowance_delay` may include `delayDays` 1–90 (default 30). For allowance delay, actual cash and current available-to-spend remain unchanged because unreceived planned income was never counted as cash; predicted month-end cash decreases only if the delay crosses month-end. Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend,upcomingEssentialExpenses},scenario:{type,amount,durationMonths,delayDays?},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning,estimatedRunwayDays},emergencyActions,recommendations,assumptions}`. Emergency actions include essential expenses to protect, whether suggested contributions should pause, optional fixed expenses to review, and estimated days remaining. Extra expense and income reduction model a recurring monthly shock over the duration; allowance delay models one postponed allowance; savings increase models virtual earmarking, not a cash outflow. Only the current-month occurrence adjusts predicted current month-end cash. Unknown actual cash remains `null`. Does not persist a transaction, savings entry, investment, or alert.
 
 Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 44-operation v1 contract. The UI can enter/exit its mode locally based on `/risk/liquidity`, `/analytics/forecast`, and alerts; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
 
@@ -313,7 +313,7 @@ Emergency mode is a **client-visible state derived from liquidity risk**, not a 
 - `GET /transactions?limit=500` → `422 VALIDATION_ERROR` because maximum limit is 100.
 - `POST /transactions` with `amount:0`, more than 2 fractional digits, invalid type, unknown field, or future date beyond allowed range → `422` with field details.
 - Cross-user resource IDs return `404 NOT_FOUND`.
-- Duplicate budget or email → `409`; repeated CSV import rows are counted in `duplicates`, not errors.
+- Duplicate budget or email → `409`; an exact CSV retry returns the previous outcomes, with previously imported rows reflected as duplicates in the retry response.
 - Aggregations must match `userId` before grouping and apply timezone/month boundaries consistently.
 - Never convert rupees to paise using binary floating point: parse decimal strings or use a decimal-safe conversion, round only at the input boundary, persist safe integer paise, and format paise as rupees at serialization.
 - CSV import uses a content/mapping/date-format idempotency key for exact retries; separate source rows remain distinct even when date, amount, type, and description match. Rows report imported, duplicate, and failed outcomes.

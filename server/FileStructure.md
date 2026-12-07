@@ -1,6 +1,7 @@
 ExpenseTracker/server/
 │
-├── index.js                        # App entry point, registers all routes
+├── app.js                          # Express middleware and route registration
+├── index.js                        # Environment, MongoDB connection, server startup
 ├── .env / .env.example
 ├── .gitignore
 ├── package.json
@@ -71,21 +72,23 @@ ExpenseTracker/server/
 │   ├── date.js                     # Timezone-aware month/date boundaries
 │   ├── response.js                 # success() / error() envelope helpers
 │   ├── pagination.js               # Page/limit parser + metadata builder
-│   ├── fingerprint.js              # CSV dedup fingerprint generator
+│   ├── fingerprint.js              # CSV import/source-row fingerprint generator
 │   └── investmentFormula.js        # Annuity FV (beginning/end timing)
 │
 ├── constants/
-│   ├── categories.js               # Standard expense category list
-│   ├── investmentOptions.js        # Catalog: index_fund, liquid_fund, digital_gold
-│   ├── savingsRules.js             # Default rules config
-│   └── errorCodes.js               # All error code strings
+│   └── investmentOptions.js        # Catalog: index_fund, liquid_fund, digital_gold
 │
 └── tests/
     ├── unit/
-    │   ├── money.test.js
+    │   ├── authCookie.test.js
+    │   ├── csv.test.js
+    │   ├── env.test.js
+    │   ├── expenses.test.js
     │   ├── investmentFormula.test.js
-    │   └── anomaly.test.js
+    │   ├── anomaly.test.js
+    │   └── money.test.js
     └── integration/
+        ├── helpers.js
         ├── auth.test.js
         ├── transactions.test.js
         ├── savings.test.js
