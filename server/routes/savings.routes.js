@@ -16,6 +16,7 @@ function createSavingsRoutes({ env }) {
   router.get('/rules', auth, validate(validators.getRules), controller.getRules);
   router.put('/rules', auth, csrf, validate(validators.putRules), controller.putRules);
   router.post('/allocations', auth, csrf, validate(validators.createAllocation), controller.createAllocation);
+  router.post('/releases', auth, csrf, validate(validators.releaseSavings), controller.releaseSavings);
   router.get('/entries', auth, validate(validators.listEntries), controller.listEntries);
   router.get('/entries/:id', auth, validate(validators.getEntry), controller.getEntry);
   router.get('/', auth, validate(validators.overview), controller.overview);

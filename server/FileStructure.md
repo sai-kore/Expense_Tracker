@@ -51,7 +51,7 @@ ExpenseTracker/server/
 │   ├── budgets.routes.js           # /budgets — 4 endpoints
 │   ├── analytics.routes.js         # /analytics — 5 endpoints
 │   ├── expenses.routes.js          # /expenses/upcoming — 1 endpoint
-│   ├── savings.routes.js           # /savings — 10 endpoints
+│   ├── savings.routes.js           # /savings — 11 endpoints
 │   ├── investment.routes.js        # /investment-* — 5 endpoints
 │   ├── health.routes.js            # /financial-health — 1 endpoint
 │   ├── risk.routes.js              # /risk/liquidity — 1 endpoint
@@ -81,7 +81,6 @@ ExpenseTracker/server/
 │   └── errorCodes.js               # All error code strings
 │
 └── tests/
-    ├── setup.js / teardown.js
     ├── unit/
     │   ├── money.test.js
     │   ├── investmentFormula.test.js

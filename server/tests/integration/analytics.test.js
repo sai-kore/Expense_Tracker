@@ -42,7 +42,8 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
     await agent.put('/api/v1/profile').send({
       monthlyAllowance: 10000, monthlyStipend: 0, monthlyOtherIncome: 0,
       openingBalance: 50000, openingBalanceAsOf: `${historyStart}-01`,
-      savingsTarget: 0, timezone: 'Asia/Kolkata', riskTolerance: 'low', fixedExpenses: [],
+      savingsTarget: 0, timezone: 'Asia/Kolkata', riskTolerance: 'low',
+      fixedExpenses: [{ name: 'Hostel', amount: 5000, category: 'housing', dueDay: Math.min(Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', day: '2-digit' }).format(new Date())) + 1, 28), isEssential: true }],
     }).expect(200);
     for (let offset = -3; offset <= -1; offset += 1) {
       const historicalMonth = shiftMonth(month, offset);
@@ -56,7 +57,9 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
       month, currentActualCash: 50600, expectedRemainingIncome: 9000,
       shortageRisk: 'low', method: 'three_month_average_daily_spend',
     });
-    expect(response.body.data.predictedRemainingExpenses).toBeGreaterThan(0);
+    expect(response.body.data.predictedRemainingExpenses).toBeGreaterThanOrEqual(5000);
+    expect(response.body.data.predictedMonthEndCash).toBeCloseTo(50600 + 9000 - response.body.data.predictedRemainingExpenses, 2);
+    expect(response.body.data.assumptions.join(' ')).toContain('upcoming essential fixed plans');
     expect(response.body.data.assumptions.join(' ')).toContain('three_month_average_daily_spend');
     expect(await Profile.findOne({ userId }).then((doc) => doc.openingBalancePaise)).toBe(5000000);
     await agent.get(`/api/v1/analytics/forecast?month=${shiftMonth(month, -1)}`).expect(422);

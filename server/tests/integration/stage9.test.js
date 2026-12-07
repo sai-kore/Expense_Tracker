@@ -170,6 +170,9 @@ describe('Stage 9 health, liquidity, alerts, and what-if', () => {
     expect(income.body.data.projected.predictedMonthEndCash).toBeLessThan(income.body.data.baseline.predictedMonthEndCash);
     const delay = await agent.post('/api/v1/what-if').send({ scenario: 'allowance_delay', amount: 500, durationMonths: 1, delayDays: 90 }).expect(200);
     expect(delay.body.data.scenario.delayDays).toBe(90);
+    expect(delay.body.data.projected.actualCashEquivalent).toBe(1000);
+    expect(delay.body.data.projected.availableToSpend).toBe(600);
+    expect(delay.body.data.projected.predictedMonthEndCash).toBeLessThan(delay.body.data.baseline.predictedMonthEndCash);
     await agent.post('/api/v1/what-if').send({ scenario: 'income_reduction', amount: 100, durationMonths: 1, delayDays: 10 }).expect(422);
     await agent.post('/api/v1/what-if').send({ scenario: 'extra_expense', amount: 0 }).expect(422);
     expect(await Transaction.countDocuments({ userId })).toBe(beforeTx);

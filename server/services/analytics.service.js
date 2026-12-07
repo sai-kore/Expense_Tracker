@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Profile = require('../models/Profile');
 const Transaction = require('../models/Transaction');
 const { DEFAULT_TIMEZONE, monthRangeForTimezone } = require('../utils/date');
@@ -112,7 +113,11 @@ async function trends(userId, query) {
   }
   return months.map((month) => {
     const row = values.get(month) || { incomePaise: 0, expensesPaise: 0 };
-    return { month, actualIncome: paiseToRupees(row.incomePaise), actualExpenses: paiseToRupees(row.expensesPaise), net: paiseToRupees(row.incomePaise - row.expensesPaise) };
+    const item = { month, actualIncome: paiseToRupees(row.incomePaise), actualExpenses: paiseToRupees(row.expensesPaise), net: paiseToRupees(row.incomePaise - row.expensesPaise) };
+    if (query.metric === 'income') return { month, actualIncome: item.actualIncome };
+    if (query.metric === 'expenses') return { month, actualExpenses: item.actualExpenses };
+    if (query.metric === 'net') return { month, net: item.net };
+    return item;
   });
 }
 
@@ -122,4 +127,3 @@ async function forecast(userId, requestedMonth) {
 }
 
 module.exports = { summary, spendingBreakdown, trends, forecast, monthTotals, monthRange };
-const mongoose = require('mongoose');

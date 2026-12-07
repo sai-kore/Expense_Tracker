@@ -60,9 +60,8 @@ async function runWhatIf(userId, body) {
       availableDeltaPaise = -Math.min(amountPaise, expectedRemainingIncomePaise);
       break;
     case 'allowance_delay':
-      actualDeltaPaise = -amountPaise;
+      // Planned income is excluded from actual/current cash until it is recorded.
       monthEndCashDeltaPaise = delayDays > daysRemaining ? -Math.min(amountPaise, expectedRemainingIncomePaise) : 0;
-      availableDeltaPaise = monthEndCashDeltaPaise;
       break;
     case 'savings_increase':
       goalImpactPaise = totalScenarioPaise;

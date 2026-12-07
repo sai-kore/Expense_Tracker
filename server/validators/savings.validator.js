@@ -35,6 +35,11 @@ const createAllocation = z.object({
   if (value.source === 'round_up' && value.idempotencyKey) ctx.addIssue({ code: 'custom', path: ['idempotencyKey'], message: 'Round-up idempotency is keyed by transactionId' });
   if (['low_spend_streak', 'surplus_recommendation'].includes(value.source) && !value.idempotencyKey) ctx.addIssue({ code: 'custom', path: ['idempotencyKey'], message: 'idempotencyKey is required for this allocation source' });
 });
+const releaseSavings = z.object({
+  goalId: objectIdSchema, amount: positiveMoneySchema,
+  note: z.string().trim().max(300).optional().default(''),
+  idempotencyKey: z.string().trim().min(1).max(200).optional(),
+}).strict();
 const entriesQuery = z.object({
   page: pageSchema.default(1), limit: limitSchema.default(20),
   goalId: objectIdSchema.optional(), kind: z.enum(['allocation', 'release']).optional(),
@@ -53,6 +58,7 @@ module.exports = {
   getRules: { query: z.object({}).strict(), body: z.object({}).strict() },
   putRules: { body: rulesBody },
   createAllocation: { body: createAllocation },
+  releaseSavings: { body: releaseSavings },
   listEntries: { query: entriesQuery },
   getEntry: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
 };

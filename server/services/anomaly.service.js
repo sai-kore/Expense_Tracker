@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Profile = require('../models/Profile');
 const Transaction = require('../models/Transaction');
 const { DEFAULT_TIMEZONE, monthRangeForTimezone } = require('../utils/date');
@@ -56,4 +57,3 @@ async function findAnomalies(userId, query) {
 }
 
 module.exports = { findAnomalies, scoreAnomaly };
-const mongoose = require('mongoose');

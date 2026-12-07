@@ -15,8 +15,10 @@ describe('CSV import helpers', () => {
     expect(parseCsvDate('01/02/2026', 'DD/MM/YYYY', 'Asia/Kolkata').toISOString()).toBe('2026-01-31T18:30:00.000Z');
   });
 
-  test('fingerprint normalizes whitespace and description case', () => {
+  test('fingerprint normalizes text but distinguishes separate source rows', () => {
     const shared = { date: new Date('2026-12-01T00:00:00.000Z'), amountPaise: 4550, type: 'expense' };
     expect(transactionFingerprint({ ...shared, description: 'Coffee  Shop' })).toBe(transactionFingerprint({ ...shared, description: ' coffee shop ' }));
+    expect(transactionFingerprint({ ...shared, description: 'Coffee Shop', sourceIdentity: 'batch-a:2' }))
+      .not.toBe(transactionFingerprint({ ...shared, description: 'Coffee Shop', sourceIdentity: 'batch-a:3' }));
   });
 });

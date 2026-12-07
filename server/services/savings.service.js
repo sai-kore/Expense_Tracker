@@ -302,6 +302,27 @@ async function createAllocation(userId, body) {
   });
 }
 
+async function releaseSavings(userId, body) {
+  return withUserLock(userId, async () => {
+    const goal = await SavingsGoal.findOne({ _id: body.goalId, userId });
+    if (!goal) throw new HttpError(404, 'NOT_FOUND', 'Savings goal was not found');
+    const amountPaise = rupeesToPaise(body.amount);
+    const currentSavedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+    if (amountPaise > currentSavedPaise) throw new HttpError(409, 'INSUFFICIENT_SAVINGS_BALANCE', 'Release amount exceeds the goal balance');
+    const reservedPaise = await totalReserved(userId);
+    let entry;
+    try {
+      entry = await SavingsEntry.create({ userId, goalId: goal._id, kind: 'release', amountPaise, source: 'release', ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}), note: body.note || '' });
+    } catch (err) {
+      if (err.code === 11000) throw new HttpError(409, 'DUPLICATE_SAVINGS_ENTRY', 'This savings release has already been recorded');
+      throw err;
+    }
+    const newSavedPaise = currentSavedPaise - amountPaise;
+    if (goal.status === 'completed' && newSavedPaise < goal.targetAmountPaise) { goal.status = 'active'; await goal.save(); }
+    return { entry: entryDto(entry), reservedSavings: paiseToRupees(reservedPaise - amountPaise), goal: goalDto(goal, newSavedPaise) };
+  });
+}
+
 async function listEntries(userId, query) {
   const { page, limit, skip } = parsePagination(query);
   const { timezone } = await userContext(userId);
@@ -330,7 +351,7 @@ async function getEntry(userId, id) {
 
 module.exports = {
   getOverview, listGoals, createGoal, updateGoal, deleteGoal,
-  getRules, putRules, createAllocation, listEntries, getEntry,
+  getRules, putRules, createAllocation, releaseSavings, listEntries, getEntry,
   // Used by tests and future rule-trigger workflows.
   DEFAULT_RULES,
 };

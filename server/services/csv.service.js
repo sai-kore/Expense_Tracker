@@ -117,11 +117,34 @@ async function importCsv(userId, file, form = {}) {
   const timezone = profile?.timezone || DEFAULT_TIMEZONE;
   const originalFilename = path.basename(String(file.originalname).replace(/\\/g, '/')).slice(0, 255) || 'import.csv';
   const contentSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
-  const batch = await ImportBatch.create({ userId, originalFilename, contentSha256, status: 'processing' });
+  const importKey = crypto.createHash('sha256').update(JSON.stringify({ contentSha256, dateFormat: dateFormat || null, mapping })).digest('hex');
+  const previousBatch = await ImportBatch.findOne({ userId, importKey }).lean();
+  if (previousBatch && ['completed', 'partial'].includes(previousBatch.status)) {
+    return {
+      imported: 0,
+      duplicates: previousBatch.importedCount + previousBatch.duplicateCount,
+      failed: previousBatch.failedCount,
+      errors: previousBatch.rowErrors || [],
+    };
+  }
+  if (previousBatch?.status === 'processing') throw new HttpError(409, 'CONFLICT', 'This statement is already being imported');
+  if (previousBatch?.status === 'failed') await ImportBatch.deleteOne({ _id: previousBatch._id, userId });
+  let batch;
+  try {
+    batch = await ImportBatch.create({ userId, originalFilename, contentSha256, importKey, status: 'processing' });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    const concurrentBatch = await ImportBatch.findOne({ userId, importKey }).lean();
+    if (concurrentBatch && ['completed', 'partial'].includes(concurrentBatch.status)) {
+      return { imported: 0, duplicates: concurrentBatch.importedCount + concurrentBatch.duplicateCount, failed: concurrentBatch.failedCount, errors: concurrentBatch.rowErrors || [] };
+    }
+    throw new HttpError(409, 'CONFLICT', 'This statement is already being imported');
+  }
   let imported = 0;
   let duplicates = 0;
   let failed = 0;
   const errors = [];
+  const pendingTransactions = [];
 
   try {
     for (let index = 0; index < parsed.rows.length; index += 1) {
@@ -153,21 +176,42 @@ async function importCsv(userId, file, form = {}) {
           source: 'csv',
           importId: batch._id,
         };
-        transaction.fingerprint = transactionFingerprint(transaction);
-        try {
-          await Transaction.create(transaction);
-          imported += 1;
-        } catch (err) {
-          if (err.code === 11000) duplicates += 1;
-          else if (err.name === 'ValidationError') throw Object.assign(new Error('Transaction row failed validation'), { field: 'row' });
-          else throw err;
-        }
+        transaction.fingerprint = transactionFingerprint({ ...transaction, sourceIdentity: `${batch._id}:${rowNumber}` });
+        pendingTransactions.push({ transaction, rowNumber });
       } catch (err) {
         if (err.statusCode) throw err;
         failed += 1;
         if (errors.length < MAX_REPORTED_ERRORS) errors.push({ row: rowNumber, field: err.field || 'row', message: err.message || 'Invalid row' });
       }
     }
+    // Validate all rows first, then persist bounded batches instead of one network round-trip per row.
+    const chunkSize = 500;
+    for (let offset = 0; offset < pendingTransactions.length; offset += chunkSize) {
+      const chunk = pendingTransactions.slice(offset, offset + chunkSize);
+      try {
+        const inserted = await Transaction.insertMany(chunk.map(({ transaction }) => transaction), { ordered: false });
+        imported += inserted.length;
+      } catch (err) {
+        const writeErrors = err.writeErrors || err.result?.getWriteErrors?.() || [];
+        if (!writeErrors.length) throw err;
+        imported += Math.max(0, chunk.length - writeErrors.length);
+        for (const writeError of writeErrors) {
+          const index = writeError.index ?? writeError.err?.index;
+          const source = chunk[index];
+          if (writeError.code === 11000 || writeError.err?.code === 11000) {
+            duplicates += 1;
+          } else {
+            failed += 1;
+            if (errors.length < MAX_REPORTED_ERRORS) errors.push({
+              row: source?.rowNumber ?? 0,
+              field: 'row',
+              message: 'Transaction row failed validation',
+            });
+          }
+        }
+      }
+    }
+
     batch.rowCount = parsed.rows.length;
     batch.importedCount = imported;
     batch.duplicateCount = duplicates;

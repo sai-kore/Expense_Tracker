@@ -2,7 +2,8 @@ const authService = require('../services/auth.service');
 const { sendSuccess } = require('../utils/response');
 
 function cookieOptions(env) {
-  const options = { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 };
+  const sameSite = env.COOKIE_SAME_SITE || 'lax';
+  const options = { httpOnly: true, secure: env.NODE_ENV === 'production' || sameSite === 'none', sameSite, path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 };
   if (env.COOKIE_DOMAIN) options.domain = env.COOKIE_DOMAIN;
   return options;
 }
@@ -25,11 +26,14 @@ function createAuthController({ env }) {
         return sendSuccess(res, result);
       } catch (err) { return next(err); }
     },
-    logout: (req, res) => {
-      const options = cookieOptions(env);
-      delete options.maxAge;
-      res.clearCookie(env.COOKIE_NAME, options);
-      return sendSuccess(res, { loggedOut: true });
+    logout: async (req, res, next) => {
+      try {
+        await authService.logout(req.user.id);
+        const options = cookieOptions(env);
+        delete options.maxAge;
+        res.clearCookie(env.COOKIE_NAME, options);
+        return sendSuccess(res, { loggedOut: true });
+      } catch (err) { return next(err); }
     },
     me: async (req, res, next) => {
       try { return sendSuccess(res, await authService.currentUser(req.user.id)); }
@@ -38,4 +42,4 @@ function createAuthController({ env }) {
   };
 }
 
-module.exports = { createAuthController };
+module.exports = { createAuthController, cookieOptions };

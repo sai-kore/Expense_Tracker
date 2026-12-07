@@ -66,6 +66,23 @@ describe('transactions and CSV import API', () => {
     expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(2);
   });
 
+  test('preserves two identical same-day payments and recognizes an exact file retry', async () => {
+    const { agent, userId } = await authenticatedAgent();
+    const month = currentMonth();
+    const csv = Buffer.from(`Date,Description,Amount,Type\n${month}-11,Coffee Shop,30,expense\n${month}-11,Coffee Shop,30,expense\n`);
+    const first = await agent.post('/api/v1/transactions/import')
+      .attach('file', csv, { filename: 'same-payments.csv', contentType: 'text/csv' })
+      .expect(201);
+    expect(first.body.data).toMatchObject({ imported: 2, duplicates: 0, failed: 0 });
+    expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(2);
+
+    const retry = await agent.post('/api/v1/transactions/import')
+      .attach('file', csv, { filename: 'same-payments.csv', contentType: 'text/csv' })
+      .expect(201);
+    expect(retry.body.data).toMatchObject({ imported: 0, duplicates: 2, failed: 0 });
+    expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(2);
+  });
+
   test('requires a CSV file and rejects unsupported upload sizes or extensions', async () => {
     const { agent } = await authenticatedAgent();
     await agent.post('/api/v1/transactions/import').expect(422);

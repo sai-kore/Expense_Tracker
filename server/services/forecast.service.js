@@ -97,8 +97,10 @@ async function buildForecast(userId, month) {
   const targetLastDate = `${month}-${String(lastCalendarDay).padStart(2, '0')}`;
   const horizonStart = today > targetLastDate ? targetLastDate : today;
   const horizonDays = Math.max(0, expensesService.daysBetweenInclusive(horizonStart, targetLastDate));
-  const predictedExpensesPaise = Math.round(estimate.dailyPaise * horizonDays);
+  const historicalExpenseEstimatePaise = Math.round(estimate.dailyPaise * horizonDays);
   const essentialPaise = profile ? await expensesService.sumUpcomingEssential(profile, horizonStart, targetLastDate) : 0;
+  // History can already include recurring bills, so use planned essentials as a floor rather than adding them twice.
+  const predictedExpensesPaise = Math.max(historicalExpenseEstimatePaise, essentialPaise);
   if (!Number.isSafeInteger(expectedRemainingIncomePaise) || !Number.isSafeInteger(predictedExpensesPaise)) {
     throw new HttpError(422, 'VALIDATION_ERROR', 'Forecast exceeds the supported money range');
   }
@@ -114,7 +116,7 @@ async function buildForecast(userId, month) {
   const assumptions = [
     'Monthly allowance, stipend, and other income are estimates; only income transactions count as actual cash.',
     `Remaining expenses use ${estimate.method} over ${estimate.historyWindow}.`,
-    `The expense estimate covers ${horizonDays} calendar days through ${targetLastDate}.`,
+    `The expense estimate covers ${horizonDays} calendar days through ${targetLastDate}; upcoming essential fixed plans are included as a minimum where they exceed the historical estimate.`,
     'This forecast is informational and does not post transactions.',
   ];
   return {

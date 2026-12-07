@@ -1,1 +1,127 @@
-# Expense_Tracker
+# ExpenseTracker — SmartFin Student Finance API
+
+SmartFin is a student-focused finance backend for tracking expenses, planning budgets and savings, forecasting cash flow, and exploring educational micro-investment scenarios. This repository contains the **Node.js/Express backend**. It does not include a connected web frontend.
+
+## Current project status
+
+The `/api/v1` backend contract contains 43 authenticated or public operations across onboarding, transactions, budgets, analytics, savings, simulations, health, liquidity, alerts, and what-if scenarios. The route groups are implemented and covered by automated unit/integration tests. See [`API.md`](./API.md) for request/response details and [`DATABASE.md`](./DATABASE.md) for persistence rules.
+
+The project uses transparent calculations and rules. It does **not** currently train or serve a Python/scikit-learn model, automatically infer transaction categories, or claim to detect impulse spending. Unusual-spending alerts are rule-based. Micro-savings and investment features are simulations; no money is transferred or invested.
+
+## Features
+
+- Student registration, cookie-based sessions, profile onboarding, income plans, fixed expenses, budgets, and savings goals.
+- Manual transactions, CSV statement import with validation and duplicate detection, searchable transaction history, budget totals, category breakdowns, and monthly trends.
+- Cash-flow forecasting, safe-to-spend estimates, upcoming essential expenses, rule-based unusual-spend signals, liquidity/runway checks, and a heuristic financial-health score.
+- Virtual savings goals and allocations, configurable round-up and low-spend rules, and a savings ledger. Allocation requests are explicit and never debit a bank account.
+- Educational projections for index-fund, liquid-fund, and digital-gold scenarios using server-defined return assumptions and beginning/end contribution timing.
+- Derived alerts and non-mutating what-if scenarios for extra expenses, reduced income, allowance delays, and increased savings.
+
+### Known product boundaries
+
+- There is no public savings release/withdrawal operation in the fixed 43-operation v1 API. A positive virtual savings balance cannot currently be released through the API.
+- Round-up and low-spend allocations are initiated by the client through the savings API; they do not trigger a bank transfer.
+- Investment returns are illustrative assumptions, not live product data, guarantees, personalized recommendations, or actual holdings.
+- Alerts are refreshed from current analytics when `GET /alerts` is called. Financial health, anomaly, savings, and liquidity scores/signals are project heuristics, not validated financial standards.
+- A frontend, deployment configuration, and trained ML model are not included in this server folder.
+
+## Technology
+
+- Node.js, Express 5, MongoDB, and Mongoose
+- Zod request validation
+- JWT in an HTTP-only cookie, bcrypt password hashing, CORS and request-origin checks
+- `csv-parser` and `multer` for bounded CSV imports
+- Jest and Supertest for tests
+
+## API endpoint groups
+
+Base URL: `http://localhost:5000/api/v1`.
+
+| Group | Operations |
+|---|---:|
+| Auth | 4 |
+| Profile | 2 |
+| Transactions and CSV import | 6 |
+| Budgets | 4 |
+| Analytics and upcoming expenses | 6 |
+| Savings | 10 |
+| Investment options and simulations | 5 |
+| Financial health | 1 |
+| Liquidity risk | 1 |
+| Alerts | 3 |
+| What-if | 1 |
+| **Total** | **43** |
+
+All paths, schemas, validation rules, response shapes, and errors are documented in [`API.md`](./API.md).
+
+## Run locally
+
+Prerequisites: Node.js, npm, and a MongoDB instance (local or hosted).
+
+From the cloned repository root, enter the backend directory first (skip `cd server` if the backend folder itself is the repository root):
+
+```bash
+cd server
+npm ci
+cp .env.example .env
+```
+
+Edit `.env` and set a MongoDB URI, a random `JWT_SECRET` of at least 32 characters, and the frontend origin(s). For a local MongoDB and frontend on port 5173, the example environment values are suitable after replacing the JWT secret.
+
+Start the API:
+
+```bash
+npm run dev
+```
+
+The API listens on port `5000` by default. Check it with:
+
+```bash
+curl -i http://localhost:5000/healthz
+```
+
+The frontend must send requests with credentials enabled so the browser includes the session cookie. Its origin must appear in `FRONTEND_ORIGINS`.
+
+```js
+fetch('http://localhost:5000/api/v1/auth/me', {
+  credentials: 'include',
+});
+```
+
+For unsafe browser requests, send a same-site `Origin` or `Referer` that matches the configured allowlist. See `config/cors.js` and `middleware/csrfProtect.js`.
+
+## Run the full test suite
+
+Tests use a separate MongoDB database whose name **must end in `_test`**. The test helpers clear their collections between tests; never point `MONGODB_TEST_URI` at development or production data.
+
+Create a temporary local test database container (or start the existing one if you already created it):
+
+```bash
+docker start expensetracker-test-db || docker run -d --name expensetracker-test-db -p 27017:27017 mongo:8 --bind_ip_all
+```
+
+Run every unit and integration test:
+
+```bash
+MONGODB_TEST_URI='mongodb://127.0.0.1:27017/expensetracker_test' npm test
+```
+
+Stop the container after testing:
+
+```bash
+docker stop expensetracker-test-db
+```
+
+## Data and safety rules
+
+- API money values are rupees with at most two decimal places; stored arithmetic uses integer paise.
+- Planned income is not actual cash until recorded as an income transaction. Actual cash derives from opening balance plus posted income minus posted expenses.
+- Virtual savings allocations reserve cash for planning but do not change actual cash or create transactions.
+- Investment and what-if records are educational projections only. They do not create orders, holdings, actual transactions, or savings ledger entries.
+- User-owned resources are scoped by the authenticated account. Cross-user resource IDs return `404`.
+
+## Project documentation
+
+- [`API.md`](./API.md): complete `/api/v1` contract
+- [`DATABASE.md`](./DATABASE.md): models, indexes, and derived-value rules
+- [`FileStructure.md`](./FileStructure.md): server layout

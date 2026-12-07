@@ -2,7 +2,7 @@
 
 **Database:** MongoDB Atlas · **ODM:** Mongoose · **Currency:** INR · **Storage unit:** integer paise (`Number` only while within JavaScript safe-integer range; validate `Number.isSafeInteger`).
 
-This schema supports the 43-operation v1 contract in [API.md](./API.md). Every user-owned document has `userId` and all application queries must scope by the authenticated user's ID. MongoDB `_id` values are ObjectIds; API responses expose them as string `id`. Mongoose timestamps are enabled unless stated otherwise. Use schema validation and Zod request validation; database constraints are the final integrity layer.
+This schema supports the 44-operation v1 contract in [API.md](./API.md). Every user-owned document has `userId` and all application queries must scope by the authenticated user's ID. MongoDB `_id` values are ObjectIds; API responses expose them as string `id`. Mongoose timestamps are enabled unless stated otherwise. Use schema validation and Zod request validation; database constraints are the final integrity layer.
 
 ## Shared conventions
 
@@ -80,7 +80,7 @@ Posted actual income/expense entries, manual or imported.
 |`notes`|String|`""`|max 500 chars|
 |`source`|String|`manual`|`manual|csv`|
 |`importId`|ObjectId → ImportBatch|unset|required iff source is csv|
-|`fingerprint`|String|unset|SHA-256 of canonical transaction fields; required for imported records|
+|`fingerprint`|String|unset|SHA-256 of canonical fields plus import batch and row identity; required for imported records|
 |`createdAt`,`updatedAt`|Date|timestamps|UTC|
 
 Indexes: `{userId:1,date:-1,_id:-1}` for history; `{userId:1,type:1,date:-1}`; `{userId:1,category:1,date:-1}`; unique partial `{userId:1,fingerprint:1}` where fingerprint exists. Transaction date filters are converted using user's timezone. Updating/deleting a transaction with dependent round-up entries must reverse/recompute the dependent ledger atomically or reject the operation; no stale ledger balances.
@@ -94,7 +94,8 @@ Audit/result metadata for CSV ingestion; raw file is not retained.
 |`_id`|ObjectId|generated|required|
 |`userId`|ObjectId → User|required|immutable|
 |`originalFilename`|String|required|basename only, max 255; do not trust path|
-|`contentSha256`|String|required|64 hex characters; used for retry/debug metadata, not as transaction identity|
+|`contentSha256`|String|required|64 hex characters; raw file digest for audit/debug metadata|
+|`importKey`|String|unset on legacy records|SHA-256 over file digest, resolved column mapping, and date format; exact re-imports return prior row outcomes|
 |`status`|String|`processing`|`processing|completed|partial|failed`|
 |`rowCount`|Number|`0`|safe integer 0–10,000|
 |`importedCount`|Number|`0`|safe integer ≥0|
@@ -103,7 +104,7 @@ Audit/result metadata for CSV ingestion; raw file is not retained.
 |`rowErrors`|Array|`[]`|bounded to first 500; `{row:Number,field:String,message:String}`; no raw sensitive row payload|
 |`createdAt`,`updatedAt`|Date|timestamps|UTC|
 
-Indexes: `{userId:1,createdAt:-1}`. Invariant `rowCount = importedCount + duplicateCount + failedCount` for completed/partial batches. A retry may create a batch result but transaction fingerprint uniqueness prevents duplicate postings.
+Indexes: `{userId:1,createdAt:-1}`. Invariant `rowCount = importedCount + duplicateCount + failedCount` for completed/partial batches. Partial unique index `{userId:1,importKey:1}` prevents exact file/mapping/date-format retries from reposting. Imported transaction fingerprints include the batch and source row ordinal so identical-looking purchases remain distinct. Legacy batches may not have an import key.
 
 ### 5. `budgets` (`Budget`)
 

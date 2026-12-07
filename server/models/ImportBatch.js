@@ -10,6 +10,7 @@ const importBatchSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
   originalFilename: { type: String, required: true, trim: true, maxlength: 255, validate: (value) => !/[\\/]/.test(value) },
   contentSha256: { type: String, required: true, match: /^[a-f0-9]{64}$/i },
+  importKey: { type: String, match: /^[a-f0-9]{64}$/i },
   status: { type: String, enum: ['processing', 'completed', 'partial', 'failed'], default: 'processing', required: true },
   rowCount: { type: Number, default: 0, min: 0, max: 10000, validate: Number.isSafeInteger },
   importedCount: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
@@ -24,5 +25,6 @@ importBatchSchema.pre('validate', function validateCounts() {
   }
 });
 importBatchSchema.index({ userId: 1, createdAt: -1 });
+importBatchSchema.index({ userId: 1, importKey: 1 }, { unique: true, partialFilterExpression: { importKey: { $type: 'string' } } });
 
 module.exports = mongoose.models.ImportBatch || mongoose.model('ImportBatch', importBatchSchema);

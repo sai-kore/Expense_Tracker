@@ -20,6 +20,7 @@ module.exports = {
   getRules: wrap((req) => service.getRules(req.user.id)),
   putRules: wrap((req) => service.putRules(req.user.id, req.body)),
   createAllocation: wrap((req) => service.createAllocation(req.user.id, req.body), 201),
+  releaseSavings: wrap((req) => service.releaseSavings(req.user.id, req.body), 201),
   listEntries: async (req, res, next) => {
     try {
       const result = await service.listEntries(req.user.id, req.query);

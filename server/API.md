@@ -2,13 +2,13 @@
 
 **Contract version:** 1.0 · **Base path:** `/api/v1` · **Currency:** INR · **Content type:** JSON except CSV upload.
 
-This contract defines **43 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
+This contract defines **44 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
 
 ## Contract rules
 
 ### Authentication and transport
 
-Authentication uses a signed JWT in an `HttpOnly`, `Secure` in production, `SameSite=Lax` cookie named `smartfin_token` (configurable). Browser requests use `credentials: "include"`; CORS allows only configured origins with credentials. Never put a token in JSON, local storage, a URL, or logs. Login and registration set the cookie; logout clears it. Mutating cookie-authenticated requests require same-site origin checking and CSRF protection (Origin/Referer allowlist plus CSRF token/header if cross-site deployment requires it). Passwords are hashed with bcrypt. Public routes are marked explicitly below.
+Authentication uses a signed JWT in an `HttpOnly`, `Secure` in production, `SameSite` cookie named `smartfin_token` (configurable with `COOKIE_SAME_SITE=lax|none`; `none` also forces `Secure`). Use `none` for cross-site frontend/API deployments over HTTPS; browser third-party-cookie policies may still apply. Browser requests use `credentials: "include"`; CORS allows only configured origins with credentials. Never put a token in JSON, local storage, a URL, or logs. Login and registration set the cookie; logout clears it. Mutating cookie-authenticated browser requests are protected by an Origin/Referer allowlist. This backend does not issue a synchronizer CSRF token; browser requests must include an allowed Origin or Referer, while origin-less non-browser clients are accepted. Passwords are hashed with bcrypt. Public routes are marked explicitly below.
 
 ### Response envelope
 
@@ -43,7 +43,7 @@ The authenticated user's ID comes only from verified auth middleware. Every read
 - Planned income may be included in forecast only as explicitly labeled `expectedRemainingIncome`; do not include it in actual cash or monthly actual income.
 - Investment simulations are educational projections only. They never create holdings, debit cash, reserve savings, execute orders, or represent real investment performance.
 
-## Endpoint index (43 operations)
+## Endpoint index (44 operations)
 
 | # | Method | Path | Auth | Purpose |
 |---:|---|---|---|---|
@@ -79,19 +79,20 @@ The authenticated user's ID comes only from verified auth middleware. Every read
 |30|POST|`/savings/allocations`|Required|Create virtual allocation|
 |31|GET|`/savings/entries`|Required|List savings ledger|
 |32|GET|`/savings/entries/:id`|Required|Read ledger entry|
-|33|GET|`/investment-options`|Required|List simulator assumptions|
-|34|POST|`/investment-simulations`|Required|Run/save simulation|
-|35|GET|`/investment-simulations`|Required|List simulations|
-|36|GET|`/investment-simulations/:id`|Required|Read simulation|
-|37|DELETE|`/investment-simulations/:id`|Required|Delete simulation record|
-|38|GET|`/financial-health`|Required|Health score and recommendations|
-|39|GET|`/risk/liquidity`|Required|Liquidity guardrail check|
-|40|GET|`/alerts`|Required|List alerts|
-|41|PATCH|`/alerts/:id/read`|Required|Mark alert read|
-|42|DELETE|`/alerts/:id`|Required|Dismiss alert|
-|43|POST|`/what-if`|Required|Run non-mutating scenario|
+|33|POST|`/savings/releases`|Required|Release virtual savings from a goal|
+|34|GET|`/investment-options`|Required|List simulator assumptions|
+|35|POST|`/investment-simulations`|Required|Run/save simulation|
+|36|GET|`/investment-simulations`|Required|List simulations|
+|37|GET|`/investment-simulations/:id`|Required|Read simulation|
+|38|DELETE|`/investment-simulations/:id`|Required|Delete simulation record|
+|39|GET|`/financial-health`|Required|Health score and recommendations|
+|40|GET|`/risk/liquidity`|Required|Liquidity guardrail check|
+|41|GET|`/alerts`|Required|List alerts|
+|42|PATCH|`/alerts/:id/read`|Required|Mark alert read|
+|43|DELETE|`/alerts/:id`|Required|Dismiss alert|
+|44|POST|`/what-if`|Required|Run non-mutating scenario|
 
-Emergency Mode is implemented as a client-visible response mode using the liquidity and forecast endpoints, not as a separate persisted server session in v1. This keeps the v1 contract at 43 operations and avoids implying that the server moves money or changes actual investments.
+Emergency Mode is implemented as a client-visible response mode using the liquidity and forecast endpoints, not as a separate persisted server session in v1. This keeps the v1 contract at 44 operations and avoids implying that the server moves money or changes actual investments.
 
 ## Authentication (4)
 
@@ -157,7 +158,7 @@ No body. Deletes an owned transaction. If ledger allocations were triggered by i
 
 ### 12. `POST /transactions/import` — Required
 
-Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from supported formats. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. Duplicate fingerprint `(userId,date,amountPaise,type,normalizedDescription)` is ignored. Response example: `{ "success":true,"data":{"imported":42,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Import and transaction records are user-scoped; file is not retained after processing.
+Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from supported formats. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. An exact retry of the same file with the same resolved mapping and date format returns the prior result without re-posting rows. Repeated identical-looking rows within one file are kept as separate transactions. Response example: `{ "success":true,"data":{"imported":42,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Import and transaction records are user-scoped; file is not retained after processing.
 
 ## Budgets (4)
 
@@ -193,7 +194,7 @@ Query `month`. Returns expense categories only: `[{"category":"food","amount":25
 
 ### 19. `GET /analytics/trends` — Required
 
-Query: `from=YYYY-MM` and `to=YYYY-MM` (inclusive, max 24 months), optional `metric=income|expenses|net`; defaults to trailing 6 months. Returns chronologically ordered `[{month,actualIncome,actualExpenses,net}]`; missing months are included as zero. `net` is actual income minus actual expenses, not balance.
+Query: `from=YYYY-MM` and `to=YYYY-MM` (inclusive, max 24 months), optional `metric=income|expenses|net`; defaults to trailing 6 months. Without `metric`, returns `[{month,actualIncome,actualExpenses,net}]`. With `metric=income`, each item contains `month,actualIncome`; `expenses` returns `month,actualExpenses`; `net` returns `month,net`. Missing months are included as zero. `net` is actual income minus actual expenses, not balance.
 
 ### 20. `GET /analytics/forecast` — Required
 
@@ -251,59 +252,61 @@ Query pagination plus optional `goalId,kind=allocation|release,source,from,to`. 
 
 Valid ObjectId; returns owned entry and goal reference, else `404`.
 
-**Release limitation:** v1 has no public release/withdrawal operation. The ledger schema supports positive `kind:"release"` entries, but these can only be written by an internal workflow. Do not send negative allocations or claim that users can withdraw saved amounts through this API. Adding user-triggered releases requires an explicit API-contract change.
+### 33. `POST /savings/releases` — Required
+
+Append a release to a goal’s virtual savings balance. Body: `{goalId,amount,note?,idempotencyKey?}`. The positive amount cannot exceed the goal’s current saved balance; otherwise returns `409 INSUFFICIENT_SAVINGS_BALANCE`. Returns the new ledger entry, goal balance, and total reserved savings. A completed goal becomes active again if a release takes it below target. Releases reduce earmarked savings and increase available cash; they do not create a bank transfer or income transaction. Reusing an idempotency key returns `409 DUPLICATE_SAVINGS_ENTRY`.
 
 ## Investment simulator (5)
 
-### 33. `GET /investment-options` — Required
+### 34. `GET /investment-options` — Required
 
 Returns the authenticated user-facing, server-maintained catalog for `index_fund`, `liquid_fund`, and `digital_gold`. Each item includes `id,label,annualReturnScenarios,riskLevel,description,disclaimer`. Rates are percentages and are explicitly illustrative assumptions; they are not live prices, fund quotes, or personalized product recommendations. `monthly` is a contribution cadence, not an asset class.
 
-### 34. `POST /investment-simulations` — Required
+### 35. `POST /investment-simulations` — Required
 
 Body `{ "monthlyAmount":500, "durationMonths":12, "optionId":"index_fund", "scenario":"moderate", "contributionTiming":"beginning" }`. Amount >0; duration 1–600; scenario `conservative|moderate|optimistic`; timing `beginning|end` (defaults to `end`). Annual return is selected from the server catalog, never from a client-supplied rate. Uses effective monthly rate `(1+annualRate)^(1/12)-1` and annuity FV; beginning contributions multiply by `(1+i)`. Results round to the nearest paise and reject values outside the safe money range. Stores frozen assumptions and results as a historical simulation only. Response `201` includes `{id,optionId,scenario,contributionTiming,monthlyAmount,durationMonths,annualReturnAssumption,investedAmount,estimatedValue,estimatedGain,riskLevel,formulaVersion,createdAt,disclaimer}` and may include `liquidityWarning` when known actual cash minus virtual savings reservations and planned essential expenses over the next 30 days is below the proposed monthly contribution. The warning is informational; the simulation remains available and does not mutate cash, transactions, savings, or holdings.
 
-### 35. `GET /investment-simulations` — Required
+### 36. `GET /investment-simulations` — Required
 
 Pagination; optional inclusive local-calendar `from,to` dates and `optionId`. Returns only the authenticated user’s saved simulations newest first, including the frozen assumptions and summary values.
 
-### 36. `GET /investment-simulations/:id` — Required
+### 37. `GET /investment-simulations/:id` — Required
 
 Valid ObjectId; returns owned simulation including frozen assumptions and disclaimer.
 
-### 37. `DELETE /investment-simulations/:id` — Required
+### 38. `DELETE /investment-simulations/:id` — Required
 
 Deletes only the saved educational record. It does not sell, redeem, or change holdings because no real investments exist. Returns `{ "success":true,"data":{"deleted":true} }`.
 
 ## Financial health, liquidity, alerts (5)
 
-### 38. `GET /financial-health` — Required
+### 39. `GET /financial-health` — Required
 
 Query optional `month=YYYY-MM` (defaults to the user's current local month). Returns `{month,asOf,score,rating,components,availableWeight,missingComponents,recommendations,methodology}`. Components use v1 weights: budget adherence 25%, savings consistency 25%, expense stability 20%, emergency liquidity 20%, and latest-simulation affordability 10%. Budget score is 100% through 80% used, falls linearly to 0% at 120%; savings consistency is average target attainment over three months; expense stability is `max(0,100 - coefficientOfVariation×100)` across months with recorded expenses; emergency liquidity scales a 30-day runway to 100; investment affordability is 100 when the latest simulated monthly contribution fits current available-to-spend, otherwise 0. Budget, savings, and stability components use the selected month; emergency liquidity and latest-simulation affordability are current as of `asOf`. Unavailable components are omitted and remaining weights renormalized. No available components yields `score:null` and `rating:"insufficient_data"`. This transparent heuristic is not a validated financial standard or investment advice.
 
-### 39. `GET /risk/liquidity` — Required
+### 40. `GET /risk/liquidity` — Required
 
 Query optional `proposedMonthlyInvestment` rupees ≥0 and `horizonDays` 1–90 (default 30). Returns `{asOf,horizonDays,actualCash,reservedSavings,upcomingEssentialExpenses,availableToSpend,emergencyTarget,proposedMonthlyInvestment,affordable,runwayDays,averageDailySpend,reasons,dataQuality}`. `availableToSpend=max(0,actualCash-reservedSavings-upcomingEssentialExpenses)`. `emergencyTarget` is the planned essential amount inside the selected horizon. `runwayDays` is available cash after savings reservations divided by the recent average daily expense when sufficient transaction history and an opening balance exist. With no proposal, `affordable:null`; with no known actual cash, cash-dependent values are `null`. Profile income plans never increase actual cash. This is an informational guardrail.
 
-### 40. `GET /alerts` — Required
+### 41. `GET /alerts` — Required
 
 Query pagination plus optional `unread=true|false,type,severity`. Returns owned, non-dismissed alerts `{id,type,severity,title,message,readAt,createdAt,sourceRef}`. Each list request idempotently refreshes derived alerts from current budget thresholds (≥80%), rule-based unusual-spend signals, forecast shortage risk, essential expenses due within seven days, and runway under seven days. Generated records use stable deduplication keys; this read-through refresh can create/update alert records. Messages are plain text and must not be rendered as untrusted HTML.
 
-### 41. `PATCH /alerts/:id/read` — Required
+### 42. `PATCH /alerts/:id/read` — Required
 
 No body. Sets `readAt` once and returns the updated owned alert. Repeating the request preserves the original read timestamp.
 
-### 42. `DELETE /alerts/:id` — Required
+### 43. `DELETE /alerts/:id` — Required
 
 No body; soft-dismisses an owned alert, returns `{ "success":true,"data":{"deleted":true} }`. Dismissed alerts are excluded from lists and are not recreated by the derived-alert refresh.
 
 ## What-if and emergency behavior (1 operation)
 
-### 43. `POST /what-if` — Required
+### 44. `POST /what-if` — Required
 
 Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount is positive rupees per month; `durationMonths` is 1–12 (default 1); `allowance_delay` may include `delayDays` 1–90 (default 30). Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend,upcomingEssentialExpenses},scenario:{type,amount,durationMonths,delayDays?},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning,estimatedRunwayDays},emergencyActions,recommendations,assumptions}`. Emergency actions include essential expenses to protect, whether suggested contributions should pause, optional fixed expenses to review, and estimated days remaining. Extra expense and income reduction model a recurring monthly shock over the duration; allowance delay models one postponed allowance; savings increase models virtual earmarking, not a cash outflow. Only the current-month occurrence adjusts predicted current month-end cash. Unknown actual cash remains `null`. Does not persist a transaction, savings entry, investment, or alert.
 
-Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 43-operation v1 contract. The UI can enter/exit its mode locally based on `/risk/liquidity`, `/analytics/forecast`, and alerts; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
+Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 44-operation v1 contract. The UI can enter/exit its mode locally based on `/risk/liquidity`, `/analytics/forecast`, and alerts; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
 
 ## Validation examples and implementation notes
 
@@ -313,6 +316,6 @@ Emergency mode is a **client-visible state derived from liquidity risk**, not a 
 - Duplicate budget or email → `409`; repeated CSV import rows are counted in `duplicates`, not errors.
 - Aggregations must match `userId` before grouping and apply timezone/month boundaries consistently.
 - Never convert rupees to paise using binary floating point: parse decimal strings or use a decimal-safe conversion, round only at the input boundary, persist safe integer paise, and format paise as rupees at serialization.
-- CSV import has an idempotent fingerprint and reports row outcomes. A valid row should not be lost because another row fails.
+- CSV import uses a content/mapping/date-format idempotency key for exact retries; separate source rows remain distinct even when date, amount, type, and description match. Rows report imported, duplicate, and failed outcomes.
 - Use database transactions for multi-document mutations where MongoDB deployment supports them; otherwise use idempotent ledger patterns and compensating writes.
 

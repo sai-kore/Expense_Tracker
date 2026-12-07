@@ -56,6 +56,26 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await agent.delete(`/api/v1/savings/goals/${goal.id}`).expect(409);
   });
 
+  test('releases only saved virtual funds, reopens a completed goal, and records a ledger entry', async () => {
+    const { agent } = await authenticatedAgent();
+    await setCashProfile(agent, 1000);
+    const goal = await createGoal(agent, 100);
+    await agent.post('/api/v1/savings/allocations').send({ goalId: goal.id, amount: 100, source: 'manual' }).expect(201);
+
+    const released = await agent.post('/api/v1/savings/releases').send({
+      goalId: goal.id, amount: 40, note: 'Need cash for a bill', idempotencyKey: 'release-40-once',
+    }).expect(201);
+    expect(released.body.data).toMatchObject({
+      reservedSavings: 60,
+      goal: { savedAmount: 60, status: 'active' },
+      entry: { kind: 'release', source: 'release', amount: 40, note: 'Need cash for a bill' },
+    });
+    expect((await agent.get('/api/v1/savings').expect(200)).body.data).toMatchObject({ reservedSavings: 60, availableCash: 940, monthlyReleased: 40 });
+    await agent.post('/api/v1/savings/releases').send({ goalId: goal.id, amount: 61 }).expect(409);
+    await agent.post('/api/v1/savings/releases').send({ goalId: goal.id, amount: 10, idempotencyKey: 'release-40-once' }).expect(409);
+    await agent.delete(`/api/v1/savings/goals/${goal.id}`).expect(409);
+  });
+
   test('validates goal updates, completion thresholds, ownership, and safe deletion', async () => {
     const { agent } = await authenticatedAgent();
     const { agent: other } = await authenticatedAgent();
