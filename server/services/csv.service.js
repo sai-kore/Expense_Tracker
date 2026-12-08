@@ -9,6 +9,7 @@ const { rupeesToPaise } = require('../utils/money');
 const { dateRangeForLocalDay, DEFAULT_TIMEZONE } = require('../utils/date');
 const { transactionFingerprint } = require('../utils/fingerprint');
 const { HttpError } = require('../utils/errors');
+const { suggestCategory } = require('./categoryClassifier.service');
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 10_000;
@@ -102,13 +103,58 @@ function rowValue(row, header) {
   return header === undefined ? '' : String(row[header] ?? '').trim();
 }
 
-async function importCsv(userId, file, form = {}) {
+function validateCsvFile(file) {
   if (!file) throw new HttpError(422, 'VALIDATION_ERROR', 'A CSV file is required in the file field');
   if (!Buffer.isBuffer(file.buffer) || file.buffer.length === 0) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV file is empty');
   if (file.buffer.length > MAX_FILE_BYTES) throw new HttpError(413, 'FILE_TOO_LARGE', 'CSV file cannot exceed 5 MB');
   if (path.extname(file.originalname || '').toLowerCase() !== '.csv') throw new HttpError(422, 'VALIDATION_ERROR', 'Only .csv files are accepted');
+}
+
+async function previewCsv(file, form = {}) {
+  validateCsvFile(file);
   const dateFormat = form.dateFormat || undefined;
   if (dateFormat && !DATE_FORMATS.has(dateFormat)) throw new HttpError(422, 'VALIDATION_ERROR', 'Unsupported dateFormat');
+  const parsed = await parseCsv(file.buffer);
+  if (!parsed.headers.length || !parsed.rows.length) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV must contain a header and at least one data row');
+  const mapping = resolveMapping(parsed.headers, form.mapping);
+  return {
+    rows: parsed.rows.map((row, index) => {
+      const description = rowValue(row, mapping.description);
+      const existingCategory = rowValue(row, mapping.category).toLowerCase();
+      const suggestion = !existingCategory && description ? suggestCategory(description) : null;
+      return {
+        rowNumber: index + 2,
+        description,
+        category: existingCategory || suggestion?.category || '',
+        suggestedCategory: suggestion?.category || null,
+        confidence: suggestion?.confidence ?? null,
+        suggestionReason: suggestion?.reason || null,
+      };
+    }),
+    rowsNeedingReview: parsed.rows.length,
+    trainingData: 'synthetic_student_examples',
+  };
+}
+
+function parseCategoryOverrides(value) {
+  if (value === undefined || value === '') return {};
+  let overrides;
+  try { overrides = typeof value === 'string' ? JSON.parse(value) : value; }
+  catch { throw new HttpError(422, 'VALIDATION_ERROR', 'Category overrides must be valid JSON'); }
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) throw new HttpError(422, 'VALIDATION_ERROR', 'Category overrides must be an object');
+  for (const [rowNumber, category] of Object.entries(overrides)) {
+    if (!/^\d+$/.test(rowNumber) || typeof category !== 'string' || !category.trim() || category.trim().length > 40) {
+      throw new HttpError(422, 'VALIDATION_ERROR', 'Each category override must have a row number and a category of at most 40 characters');
+    }
+  }
+  return Object.fromEntries(Object.entries(overrides).map(([rowNumber, category]) => [rowNumber, category.trim().toLowerCase()]));
+}
+
+async function importCsv(userId, file, form = {}) {
+  validateCsvFile(file);
+  const dateFormat = form.dateFormat || undefined;
+  if (dateFormat && !DATE_FORMATS.has(dateFormat)) throw new HttpError(422, 'VALIDATION_ERROR', 'Unsupported dateFormat');
+  const categoryOverrides = parseCategoryOverrides(form.categories);
 
   const parsed = await parseCsv(file.buffer);
   if (!parsed.headers.length || !parsed.rows.length) throw new HttpError(422, 'VALIDATION_ERROR', 'CSV must contain a header and at least one data row');
@@ -117,6 +163,8 @@ async function importCsv(userId, file, form = {}) {
   const timezone = profile?.timezone || DEFAULT_TIMEZONE;
   const originalFilename = path.basename(String(file.originalname).replace(/\\/g, '/')).slice(0, 255) || 'import.csv';
   const contentSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
+  // Keep idempotency tied to the source file and mapping so label edits cannot
+  // cause an identical statement to be imported twice.
   const importKey = crypto.createHash('sha256').update(JSON.stringify({ contentSha256, dateFormat: dateFormat || null, mapping })).digest('hex');
   const previousBatch = await ImportBatch.findOne({ userId, importKey }).lean();
   if (previousBatch && ['completed', 'partial'].includes(previousBatch.status)) {
@@ -160,7 +208,7 @@ async function importCsv(userId, file, form = {}) {
         let type;
         try { type = normalizeType(rowValue(row, mapping.type)); }
         catch (error) { error.field = 'type'; throw error; }
-        const category = (rowValue(row, mapping.category) || 'Other').toLowerCase();
+        const category = (categoryOverrides[String(rowNumber)] || rowValue(row, mapping.category) || 'Other').toLowerCase();
         if (category.length > 40) throw Object.assign(new Error('Category must be at most 40 characters'), { field: 'category' });
         let date;
         try { date = parseCsvDate(rowValue(row, mapping.date), dateFormat, timezone); }
@@ -234,4 +282,4 @@ async function importCsv(userId, file, form = {}) {
   return { imported, duplicates, failed, errors };
 }
 
-module.exports = { importCsv, parseCsv, resolveMapping, parseCsvDate, MAX_FILE_BYTES, MAX_ROWS };
+module.exports = { importCsv, previewCsv, parseCsv, resolveMapping, parseCsvDate, MAX_FILE_BYTES, MAX_ROWS };

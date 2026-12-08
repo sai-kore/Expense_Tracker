@@ -29,13 +29,34 @@ async function findAnomalies(userId, query) {
     Transaction.find({ userId, type: 'expense', date: { $gte: target.start, $lt: target.endExclusive } }).sort({ date: -1, _id: -1 }).lean(),
   ]);
   const baselineMap = new Map(baseline.filter((item) => item.count >= 3).map((item) => [item._id, item.averagePaise]));
+  const sameDayCategoryCounts = new Map();
+  for (const transaction of transactions) {
+    const day = expensesService.localDateString(new Date(transaction.date), timezone);
+    const category = String(transaction.category).toLowerCase();
+    const key = `${day}|${category}`;
+    sameDayCategoryCounts.set(key, (sameDayCategoryCounts.get(key) || 0) + 1);
+  }
   const candidates = [];
   for (const transaction of transactions) {
     const average = baselineMap.get(String(transaction.category).toLowerCase());
-    if (!average || average <= 0) continue;
-    const score = scoreAnomaly(transaction.amountPaise, average);
-    if (!score) continue;
-    const { ratio, severity } = score;
+    const score = average > 0 ? scoreAnomaly(transaction.amountPaise, average) : null;
+    const day = expensesService.localDateString(new Date(transaction.date), timezone);
+    const dayCategoryCount = sameDayCategoryCounts.get(`${day}|${String(transaction.category).toLowerCase()}`) || 0;
+    const signals = [];
+    const reasons = [];
+    let severity = 'low';
+    if (score) {
+      signals.push('large_amount_vs_category_history');
+      reasons.push(`Amount is ${score.ratio.toFixed(1)}× the recent 3-month average for ${transaction.category}.`);
+      severity = score.severity;
+    }
+    if (dayCategoryCount >= 3) {
+      signals.push('same_day_category_burst');
+      reasons.push(`${dayCategoryCount} ${transaction.category} expenses were logged on ${day}; repeated same-day spending may be worth reviewing.`);
+      if (dayCategoryCount >= 5 || severity === 'high') severity = 'high';
+      else if (severity === 'low') severity = 'moderate';
+    }
+    if (!signals.length) continue;
     if (query.severity && severity !== query.severity) continue;
     candidates.push({
       transactionId: String(transaction._id),
@@ -43,8 +64,10 @@ async function findAnomalies(userId, query) {
       category: transaction.category,
       date: transaction.date.toISOString(),
       severity,
-      reason: `Amount is ${ratio.toFixed(1)}× the recent 3-month average for ${transaction.category}.`,
-      baselineAmount: paiseToRupees(Math.round(average)),
+      signals,
+      reason: reasons.join(' '),
+      ...(average > 0 ? { baselineAmount: paiseToRupees(Math.round(average)) } : {}),
+      ...(dayCategoryCount >= 3 ? { sameDayCategoryCount: dayCategoryCount } : {}),
     });
   }
   const { page, limit, skip } = parsePagination(query);

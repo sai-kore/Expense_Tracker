@@ -36,4 +36,11 @@ const importCsv = async (req, res, next) => {
   } catch (err) { return next(err); }
 };
 
-module.exports = { create, list, get, update, remove, importCsv };
+const previewCsv = async (req, res, next) => {
+  try {
+    const result = await csvService.previewCsv(req.file, req.body || {});
+    return sendSuccess(res, result);
+  } catch (err) { return next(err); }
+};
+
+module.exports = { create, list, get, update, remove, importCsv, previewCsv };

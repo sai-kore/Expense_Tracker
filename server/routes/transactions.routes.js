@@ -5,6 +5,8 @@ const { createCsrfProtect } = require('../middleware/csrfProtect');
 const { validate } = require('../middleware/validate');
 const validators = require('../validators/transaction.validator');
 const controller = require('../controllers/transactions.controller');
+const categoryController = require('../controllers/category.controller');
+const categoryValidator = require('../validators/category.validator');
 const { HttpError } = require('../utils/errors');
 
 const upload = multer({
@@ -29,6 +31,8 @@ function createTransactionRoutes({ env }) {
   const router = express.Router();
   const auth = createAuthMiddleware({ env });
   const csrf = createCsrfProtect(env.FRONTEND_ORIGINS);
+  router.post('/category-suggestion', auth, csrf, validate(categoryValidator.suggest), categoryController);
+  router.post('/import/preview', auth, csrf, csvUpload, controller.previewCsv);
   router.post('/import', auth, csrf, csvUpload, controller.importCsv);
   router.post('/', auth, csrf, validate(validators.create), controller.create);
   router.get('/', auth, validate(validators.list), controller.list);
