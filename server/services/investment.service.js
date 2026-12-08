@@ -7,6 +7,7 @@ const { DEFAULT_TIMEZONE, dateRangeForLocalDay } = require('../utils/date');
 const { parsePagination, paginationMeta } = require('../utils/pagination');
 const forecastService = require('./forecast.service');
 const expensesService = require('./expenses.service');
+const holdingsService = require('./investmentHoldings.service');
 const { HttpError } = require('../utils/errors');
 
 function simulationDto(doc) {
@@ -70,6 +71,7 @@ async function createSimulation(userId, body) {
     throw err;
   }
   const warning = await liquidityWarning(userId, monthlyAmountPaise);
+  const exposure = await holdingsService.getExposure(userId);
   const doc = await InvestmentSimulation.create({
     userId,
     optionId: option.id,
@@ -85,7 +87,11 @@ async function createSimulation(userId, body) {
     formulaVersion: FORMULA_VERSION,
     disclaimer: option.disclaimer,
   });
-  return { ...simulationDto(doc), ...(warning ? { liquidityWarning: warning } : {}) };
+  return {
+    ...simulationDto(doc),
+    ...(warning ? { liquidityWarning: warning } : {}),
+    ...(option.riskLevel === 'high' && exposure.overexposed ? { exposureWarning: exposure.warning } : {}),
+  };
 }
 
 async function listSimulations(userId, query) {

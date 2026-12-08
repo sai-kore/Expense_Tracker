@@ -28,4 +28,5 @@ module.exports = {
     } catch (err) { return next(err); }
   },
   getEntry: wrap((req) => service.getEntry(req.user.id, req.params.id)),
+  runDailyLowSpendCheck: wrap((req) => service.runDailyLowSpendCheck(req.user.id)),
 };

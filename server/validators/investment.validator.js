@@ -8,6 +8,13 @@ const createBody = z.object({
   scenario: z.enum(['conservative', 'moderate', 'optimistic']),
   contributionTiming: z.enum(['beginning', 'end']).default('end'),
 }).strict();
+const holdingCreateBody = z.object({
+  label: z.string().trim().min(1).max(80),
+  assetType: z.enum(['equity', 'debt', 'gold', 'other']),
+  currentValue: positiveMoneySchema,
+  note: z.string().trim().max(300).optional().default(''),
+}).strict();
+const holdingUpdateBody = holdingCreateBody.partial().strict().refine((value) => Object.keys(value).length > 0, 'At least one holding field must be provided');
 const listQuery = z.object({
   page: pageSchema.default(1),
   limit: limitSchema.default(20),
@@ -26,4 +33,8 @@ module.exports = {
   list: { query: listQuery },
   get: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
   remove: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
+  holdingsList: { query: z.object({ page: pageSchema.default(1), limit: limitSchema.default(20) }).strict(), body: z.object({}).strict() },
+  holdingCreate: { body: holdingCreateBody },
+  holdingUpdate: { params: z.object({ id: objectIdSchema }).strict(), body: holdingUpdateBody },
+  holdingRemove: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
 };

@@ -10,6 +10,12 @@ const envSchema = z.object({
   COOKIE_DOMAIN: z.string().optional().default(''),
   COOKIE_SAME_SITE: z.enum(['lax', 'none']).default('lax'),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+  ML_SERVICE_URL: z.string().url().optional().refine((value) => {
+    if (!value) return true;
+    try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(value).hostname.toLowerCase()); }
+    catch (_error) { return false; }
+  }, 'ML_SERVICE_URL must point to a local loopback service'),
+  ML_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(50).max(3000).default(500),
 });
 
 function getEnv(source = process.env) {

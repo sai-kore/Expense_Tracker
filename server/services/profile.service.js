@@ -51,6 +51,7 @@ async function putProfile(userId, body) {
     }
   }
 
+  const existingExpenses = new Map((existing?.fixedExpenses || []).map((expense) => [String(expense._id), expense]));
   const fields = {
     userId,
     monthlyAllowancePaise: rupeesToPaise(body.monthlyAllowance, { allowZero: true }),
@@ -60,13 +61,17 @@ async function putProfile(userId, body) {
     riskTolerance: body.riskTolerance,
     timezone: body.timezone,
     currency: 'INR',
-    fixedExpenses: body.fixedExpenses.map((item) => ({
-      name: item.name,
-      amountPaise: rupeesToPaise(item.amount),
-      category: item.category,
-      dueDay: item.dueDay,
-      isEssential: item.isEssential,
-    })),
+    fixedExpenses: body.fixedExpenses.map((item) => {
+      const preserved = item.id ? existingExpenses.get(item.id) : null;
+      return {
+        ...(preserved ? { _id: preserved._id } : {}),
+        name: item.name,
+        amountPaise: rupeesToPaise(item.amount),
+        category: item.category,
+        dueDay: item.dueDay,
+        isEssential: item.isEssential,
+      };
+    }),
   };
   if (baseline.amount !== undefined) {
     fields.openingBalancePaise = baseline.amount;

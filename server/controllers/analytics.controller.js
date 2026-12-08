@@ -24,5 +24,9 @@ const anomalies = async (req, res, next) => {
     return res.status(200).json({ success: true, data: result.items, pagination: result.pagination, meta: result.meta });
   } catch (err) { return next(err); }
 };
+const spendingIntent = async (req, res, next) => {
+  try { return sendSuccess(res, await analyticsService.spendingIntentSummary(req.user.id, req.query.month)); }
+  catch (err) { return next(err); }
+};
 
-module.exports = { summary, spendingBreakdown, trends, forecast, anomalies };
+module.exports = { summary, spendingBreakdown, trends, forecast, anomalies, spendingIntent };

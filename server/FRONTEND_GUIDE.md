@@ -75,7 +75,7 @@ Start with `GET /analytics/summary`. Add `GET /analytics/spending-breakdown`, `G
 
 ### Transactions and budgets
 
-Use `POST /transactions` for manual income/expenses, `GET /transactions` for history and filters, and `PATCH`/`DELETE` for edits. Create budgets with `POST /budgets`; read actual-vs-limit values from `GET /budgets`. CSV import uses multipart `file` and optional `mapping`/`dateFormat`. It requires one amount and one type column; separate Debit/Credit bank columns need preprocessing. Supported dates are listed in [API.md](./API.md). Identical-looking rows remain separate, and an exact same-file retry is idempotent.
+Use `POST /transactions` for manual income/expenses, `GET /transactions` for history and filters, and `PATCH`/`DELETE` for edits. Create budgets with `POST /budgets`; read actual-vs-limit values from `GET /budgets`. CSV import supports a multipart preview and confirm flow with optional `mapping`/`dateFormat`. The preview suggests merchant-keyword categories; let the user review or correct them before import. It requires one amount and one type column; separate Debit/Credit bank columns need preprocessing. Supported dates are listed in [API.md](./API.md). Genuine same-day duplicate rows remain separate, while an exact same-file retry is idempotent.
 
 ### Savings
 
@@ -83,25 +83,25 @@ Use `GET /savings` for overview, `/savings/goals` for goal management, `/savings
 
 ### Simulations and alerts
 
-Use `/investment-options` to render server-defined educational assumptions, then `/investment-simulations` to calculate/save scenarios. These are not holdings or orders. Use `/alerts` for derived alerts; `PATCH /alerts/:id/read` marks read and `DELETE /alerts/:id` dismisses. `POST /what-if` is non-mutating and returns emergency actions plus assumptions; it does not create transactions or pause actual investments.
+Use `/investment-options` to render server-defined educational assumptions, then `/investment-simulations` to calculate/save scenarios. These do not create holdings or orders. `/investment-holdings` stores user-entered values solely for a simple volatile-exposure guardrail; it is not linked to a broker or live prices. Use `/alerts` for derived alerts; `PATCH /alerts/:id/read` marks read and `DELETE /alerts/:id` dismisses. `POST /what-if` is non-mutating and returns emergency actions plus assumptions; it does not create transactions or pause actual investments.
 
 ## 5. Suggested screen and route plan
 
 - Public: sign in, register.
 - Onboarding: student income plan, opening cash (optional but recommended for cash features), fixed expenses, savings target, timezone/risk tolerance.
 - Authenticated app: dashboard, transactions/import, budgets, savings goals/ledger, investment simulator, alerts, profile/settings.
-- Emergency presentation: derive a client-visible mode from `/risk/liquidity`, `/analytics/forecast`, alerts, and `/what-if`; there is no persisted emergency-mode endpoint.
+- Emergency presentation: the client offers a session-local emergency banner and a non-mutating `/what-if` simulator. The banner is a reminder only; it does not persist across reloads or block savings API calls. The simulator can recommend pausing future suggested contributions, but it cannot pause a real investment.
 
 Use an account-loading state while checking `/auth/me`. On logout, call `POST /auth/logout` and clear client-side state; backend revokes all issued sessions for that account.
 
 ## 6. Current backend boundaries
 
-- No automatic transaction categorization. Manual entries require a category; CSV rows without one become `other`.
-- No trained Python/scikit-learn service. Anomaly alerts and forecasts use transparent JavaScript rules/statistics.
-- Anomaly detection flags unusual amounts against recent category history; it does not determine impulse intent or fraud.
-- Investment values are fixed educational assumptions; there are no live rates, SIP orders, actual holdings, or bank connections.
-- Emergency mode is a frontend state derived from existing APIs.
-- No frontend component library, design system, or generated client is included; choose these for the frontend project and keep the API wrapper centralized.
+- Manual entries require a category, with an optional merchant-keyword suggestion that users can correct. CSV preview uses the same suggestions; this is not a trained category model.
+- An optional loopback FastAPI/scikit-learn service serves experimental anomaly and current-month discretionary-spend forecasts. It uses reproducible synthetic training data, falls back to Node rules/formulas when unavailable or history is short, and has no real-user validation.
+- Anomaly detection flags unusual spending; it does not infer impulse intent or fraud. Planned/impulse labels are self-reported by users.
+- Investment values are fixed educational assumptions; manually entered holdings support an exposure warning only. There are no live rates, broker connections, SIP orders, or actual investment execution.
+- Emergency mode is a session-local client reminder; it does not change server state or automatically block allocations.
+- The existing React/Vite client has a centralized API wrapper but no component library or formal design system. Keep new API calls in that wrapper.
 
 ## 7. Product/design decisions the backend cannot provide
 

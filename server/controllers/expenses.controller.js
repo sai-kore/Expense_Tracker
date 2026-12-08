@@ -7,4 +7,11 @@ const upcoming = async (req, res, next) => {
   } catch (err) { return next(err); }
 };
 
-module.exports = { upcoming };
+const updateOccurrence = async (req, res, next) => {
+  try {
+    const result = await service.updateBillOccurrence(req.user.id, req.params.id, req.body);
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) { return next(err); }
+};
+
+module.exports = { upcoming, updateOccurrence };

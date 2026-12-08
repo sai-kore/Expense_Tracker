@@ -3,6 +3,7 @@ const {
   currentMonth, authenticatedAgent,
 } = require('./helpers');
 const InvestmentSimulation = require('../../models/InvestmentSimulation');
+const InvestmentHolding = require('../../models/InvestmentHolding');
 const Transaction = require('../../models/Transaction');
 const SavingsEntry = require('../../models/SavingsEntry');
 const Profile = require('../../models/Profile');
@@ -112,5 +113,32 @@ describe('investment catalog and educational simulation API', () => {
     await agent.delete(`/api/v1/investment-simulations/${first.body.data.id}`).expect(200);
     await agent.get(`/api/v1/investment-simulations/${first.body.data.id}`).expect(404);
     expect(await InvestmentSimulation.countDocuments()).toBe(1);
+  });
+
+  test('tracks manually entered holdings and warns when volatile exposure exceeds risk guardrail', async () => {
+    const { agent, userId } = await authenticatedAgent({ profile: false });
+    const { agent: other } = await authenticatedAgent({ profile: false });
+    await setLowCashProfile(agent);
+    const equity = await agent.post('/api/v1/investment-holdings').send({
+      label: 'Index fund', assetType: 'equity', currentValue: 4000,
+    }).expect(201);
+    const debt = await agent.post('/api/v1/investment-holdings').send({
+      label: 'Liquid fund', assetType: 'debt', currentValue: 6000,
+    }).expect(201);
+    const list = await agent.get('/api/v1/investment-holdings').expect(200);
+    expect(list.body.data).toHaveLength(2);
+    expect(list.body.meta.exposure).toMatchObject({
+      totalValue: 10000, volatileValue: 4000, volatileExposurePercent: 40,
+      guardrailLimitPercent: 30, riskTolerance: 'low', overexposed: true,
+    });
+    expect(list.body.meta.exposure.warning).toContain('higher-volatility equity/gold');
+    expect((await simulate(agent).expect(201)).body.data.exposureWarning).toContain('Review liquidity and diversification');
+
+    await other.patch(`/api/v1/investment-holdings/${equity.body.data.id}`).send({ currentValue: 1 }).expect(404);
+    await other.delete(`/api/v1/investment-holdings/${equity.body.data.id}`).expect(404);
+    await agent.patch(`/api/v1/investment-holdings/${debt.body.data.id}`).send({ currentValue: 12000 }).expect(200);
+    await agent.delete(`/api/v1/investment-holdings/${equity.body.data.id}`).expect(200);
+    expect(await InvestmentHolding.countDocuments({ userId })).toBe(1);
+    expect((await agent.get('/api/v1/investment-holdings').expect(200)).body.meta.exposure.overexposed).toBe(false);
   });
 });

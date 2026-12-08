@@ -6,6 +6,7 @@ const { paiseToRupees } = require('../utils/money');
 const { DEFAULT_TIMEZONE, monthRangeForTimezone, dateRangeForLocalDay } = require('../utils/date');
 const { HttpError } = require('../utils/errors');
 const expensesService = require('./expenses.service');
+const mlClient = require('./mlAnomalyClient.service');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -100,14 +101,41 @@ async function buildForecast(userId, month) {
   const historicalExpenseEstimatePaise = Math.round(estimate.dailyPaise * horizonDays);
   const essentialPaise = profile ? await expensesService.sumUpcomingEssential(profile, horizonStart, targetLastDate) : 0;
   // History can already include recurring bills, so use planned essentials as a floor rather than adding them twice.
-  const predictedExpensesPaise = Math.max(historicalExpenseEstimatePaise, essentialPaise);
+  let predictedExpensesPaise = Math.max(historicalExpenseEstimatePaise, essentialPaise);
+  let forecastMethod = estimate.method;
+  let forecastSufficient = estimate.sufficient;
+  let usedSyntheticModel = false;
+  if (month === currentMonth && horizonDays > 1 && mlClient.isConfigured()) {
+    const historyFromDate = new Date(`${today}T00:00:00.000Z`);
+    historyFromDate.setUTCDate(historyFromDate.getUTCDate() - 90);
+    const historyFrom = historyFromDate.toISOString().slice(0, 10);
+    const queryStart = dateRangeForLocalDay(historyFrom, timezone).start;
+    const asOfStart = dateRangeForLocalDay(today, timezone).start;
+    const history = await Transaction.find({
+      userId: new mongoose.Types.ObjectId(userId),
+      type: 'expense',
+      date: { $gte: queryStart, $lt: asOfStart },
+    }).select('date createdAt amountPaise category type').lean();
+    const result = await mlClient.predictDailySpend(history, today, timezone);
+    const prediction = result.prediction;
+    if (result.status === 'available' && prediction?.method === 'random_forest' && prediction.model_eligible === true) {
+      // Training predicts discretionary spend after the snapshot day. Planned unpaid bills
+      // are added separately, so essential housing/bills are not learned as variable spend.
+      const daysAfterSnapshot = Math.max(0, horizonDays - 1);
+      const discretionaryPaise = Math.round(prediction.predicted_daily_discretionary_rupees * 100 * daysAfterSnapshot);
+      predictedExpensesPaise = discretionaryPaise + essentialPaise;
+      forecastMethod = 'random_forest_discretionary_spend';
+      forecastSufficient = true;
+      usedSyntheticModel = true;
+    }
+  }
   if (!Number.isSafeInteger(expectedRemainingIncomePaise) || !Number.isSafeInteger(predictedExpensesPaise)) {
     throw new HttpError(422, 'VALIDATION_ERROR', 'Forecast exceeds the supported money range');
   }
   const predictedCashPaise = actualCashPaise === null ? null : actualCashPaise + expectedRemainingIncomePaise - predictedExpensesPaise;
 
   let shortageRisk = 'insufficient_data';
-  if (actualCashPaise !== null && estimate.sufficient) {
+  if (actualCashPaise !== null && forecastSufficient) {
     if (predictedCashPaise < 0) shortageRisk = 'high';
     else if (predictedCashPaise < essentialPaise) shortageRisk = 'moderate';
     else shortageRisk = 'low';
@@ -115,7 +143,9 @@ async function buildForecast(userId, month) {
 
   const assumptions = [
     'Monthly allowance, stipend, and other income are estimates; only income transactions count as actual cash.',
-    `Remaining expenses use ${estimate.method} over ${estimate.historyWindow}.`,
+    usedSyntheticModel
+      ? 'Remaining discretionary expenses use an experimental Random Forest trained and evaluated on synthetic data; upcoming essential fixed plans are added separately.'
+      : `Remaining expenses use ${estimate.method} over ${estimate.historyWindow}.`,
     `The expense estimate covers ${horizonDays} calendar days through ${targetLastDate}; upcoming essential fixed plans are included as a minimum where they exceed the historical estimate.`,
     'This forecast is informational and does not post transactions.',
   ];
@@ -127,11 +157,12 @@ async function buildForecast(userId, month) {
     predictedRemainingExpenses: paiseToRupees(predictedExpensesPaise),
     predictedMonthEndCash: predictedCashPaise === null ? null : paiseToRupees(predictedCashPaise),
     shortageRisk,
-    method: estimate.method,
+    method: forecastMethod,
     assumptions,
     dataQuality: [
       ...(actualCashPaise === null ? ['opening_balance_missing'] : []),
-      ...(!estimate.sufficient ? ['insufficient_expense_history'] : []),
+      ...(!forecastSufficient ? ['insufficient_expense_history'] : []),
+      ...(usedSyntheticModel ? ['synthetic_model_estimate'] : []),
     ],
   };
 }

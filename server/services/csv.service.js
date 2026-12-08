@@ -5,11 +5,13 @@ const csv = require('csv-parser');
 const Transaction = require('../models/Transaction');
 const ImportBatch = require('../models/ImportBatch');
 const Profile = require('../models/Profile');
+const SavingsRule = require('../models/SavingsRule');
 const { rupeesToPaise } = require('../utils/money');
 const { dateRangeForLocalDay, DEFAULT_TIMEZONE } = require('../utils/date');
 const { transactionFingerprint } = require('../utils/fingerprint');
 const { HttpError } = require('../utils/errors');
 const { suggestCategory } = require('./categoryClassifier.service');
+const expensesService = require('./expenses.service');
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 10_000;
@@ -279,7 +281,38 @@ async function importCsv(userId, file, form = {}) {
     throw err;
   }
 
-  return { imported, duplicates, failed, errors };
+  let automaticRoundUps;
+  try {
+    const savingsRule = await SavingsRule.findOne({ userId }).select('roundUpEnabled').lean();
+    if (savingsRule?.roundUpEnabled) {
+      const today = expensesService.localDateString(new Date(), timezone);
+      const { start, endExclusive } = dateRangeForLocalDay(today, timezone);
+      const sameDayImports = await Transaction.find({
+        userId, importId: batch._id, type: 'expense', date: { $gte: start, $lt: endExclusive },
+      }).sort({ date: 1, createdAt: 1, _id: 1 }).lean();
+      let allocated = 0;
+      let skipped = 0;
+      const savingsService = require('./savings.service');
+      for (let index = 0; index < sameDayImports.length; index += 1) {
+        try {
+          const result = await savingsService.autoRoundUpForTransaction(userId, sameDayImports[index]);
+          if (result?.status === 'allocated') allocated += 1;
+          else if (result?.status === 'skipped') skipped += 1;
+          if (result?.reason === 'daily_limit') {
+            skipped += sameDayImports.length - index - 1;
+            break;
+          }
+        } catch (_error) {
+          // Import has already committed; an optional savings automation failure must not undo it.
+          skipped += 1;
+        }
+      }
+      automaticRoundUps = { allocated, skipped };
+    }
+  } catch (_error) {
+    automaticRoundUps = { allocated: 0, skipped: 0, unavailable: true };
+  }
+  return { imported, duplicates, failed, errors, ...(automaticRoundUps ? { automaticRoundUps } : {}) };
 }
 
 module.exports = { importCsv, previewCsv, parseCsv, resolveMapping, parseCsvDate, MAX_FILE_BYTES, MAX_ROWS };

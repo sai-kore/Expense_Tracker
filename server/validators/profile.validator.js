@@ -1,7 +1,9 @@
 const { z } = require('zod');
+const mongoose = require('mongoose');
 const { moneySchema, positiveMoneySchema, calendarDateSchema } = require('./common.validator');
 
 const fixedExpenseSchema = z.object({
+  id: z.string().refine(mongoose.isValidObjectId, 'Must be a valid expense id').optional(),
   name: z.string().trim().min(1).max(80),
   amount: positiveMoneySchema,
   category: z.string().trim().min(1).max(40),

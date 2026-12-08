@@ -126,4 +126,26 @@ async function forecast(userId, requestedMonth) {
   return forecastService.buildForecast(userId, requestedMonth || localCurrentMonth(timezone));
 }
 
-module.exports = { summary, spendingBreakdown, trends, forecast, monthTotals, monthRange };
+async function spendingIntentSummary(userId, requestedMonth) {
+  const { timezone } = await loadTimezone(userId);
+  const month = requestedMonth || localCurrentMonth(timezone);
+  const { start, endExclusive } = monthRangeForTimezone(month, timezone);
+  const rows = await Transaction.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(userId), type: 'expense', date: { $gte: start, $lt: endExclusive } } },
+    { $group: { _id: { $ifNull: ['$spendingIntent', 'unlabeled'] }, count: { $sum: 1 } } },
+  ]);
+  const counts = { planned: 0, impulse: 0, unlabeled: 0 };
+  for (const row of rows) if (Object.hasOwn(counts, row._id)) counts[row._id] = row.count;
+  const labeledCount = counts.planned + counts.impulse;
+  return {
+    month,
+    counts,
+    labeledCount,
+    totalExpenses: labeledCount + counts.unlabeled,
+    selfReportedImpulsePercent: labeledCount ? Number(((counts.impulse / labeledCount) * 100).toFixed(1)) : null,
+    source: 'user_reported_transaction_labels',
+    note: 'Impulse labels are self-reported. Unusual-spending and repeated-purchase cues are separate review prompts and do not establish intent.',
+  };
+}
+
+module.exports = { summary, spendingBreakdown, trends, forecast, spendingIntentSummary, monthTotals, monthRange };

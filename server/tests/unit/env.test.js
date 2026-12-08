@@ -7,6 +7,11 @@ describe('environment configuration', () => {
     expect(getEnv(base).JWT_SECRET).toBe(base.JWT_SECRET);
   });
 
+  test('allows only a local loopback ML service address', () => {
+    expect(getEnv({ ...base, ML_SERVICE_URL: 'http://127.0.0.1:8001' }).ML_SERVICE_URL).toBe('http://127.0.0.1:8001');
+    expect(() => getEnv({ ...base, ML_SERVICE_URL: 'https://example.com' })).toThrow(/local loopback/);
+  });
+
   test.each([
     'replace-with-a-random-secret-at-least-32-characters',
     'change-me-this-is-a-long-but-still-placeholder-secret',

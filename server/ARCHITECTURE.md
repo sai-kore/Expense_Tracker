@@ -13,10 +13,10 @@ ExpenseTracker (also presented as SmartFin) is a student-focused personal financ
 | Validation | Zod request validators; Mongoose schema validation |
 | Authentication | Signed JWT in an HttpOnly cookie; server-side `authVersion` revocation |
 | Currency | INR; API values in rupees, stored calculations in integer paise |
-| API size | 44 operations, plus `GET /healthz` for service health |
-| Frontend | Not included in this backend repository |
-| ML | No Python service or trained model is included; analytics are JavaScript rules/statistics |
-| Latest automated verification | 13 Jest suites, 47 tests passed against the isolated MongoDB test database |
+| API size | 53 operations, plus `GET /healthz` for service health |
+| Frontend | React/Vite app in the project-level `client/` directory |
+| ML | Optional loopback FastAPI/scikit-learn service for synthetic-trained anomaly and forecast models, with rules/formula fallback |
+| Latest automated verification | 14 Jest suites / 62 tests, 13 Python tests, and the Vite production build passed |
 
 ## 2. Architecture overview
 
@@ -80,7 +80,7 @@ flowchart LR
 | Analytics and unusual spending | `/analytics` | `analytics.service.js`, `forecast.service.js`, `anomaly.service.js` | Reads transactions, profile and savings ledger |
 | Planned fixed expenses | `/expenses/upcoming` | `expenses.service.js` | `Profile.fixedExpenses` |
 | Virtual savings | `/savings` | `savings.service.js` | `SavingsGoal`, `SavingsRule`, append-only `SavingsEntry` |
-| Investment education | `/investment-options`, `/investment-simulations` | `investment.service.js` | `InvestmentSimulation` |
+| Investment education and holdings | `/investment-options`, `/investment-simulations`, `/investment-holdings` | `investment.service.js`, `investmentHoldings.service.js` | `InvestmentSimulation`, `InvestmentHolding` |
 | Financial health | `/financial-health` | `health.service.js` | Derived from profile, budgets, transactions, savings and risk |
 | Liquidity | `/risk/liquidity` | `risk.service.js` | Derived from profile, transactions and planned expenses |
 | Alerts | `/alerts` | `alerts.service.js` | Derived, user-owned `Alert` records |
@@ -111,7 +111,8 @@ erDiagram
 - `ImportBatch` records a CSV import outcome, not the uploaded file. Exact file bytes plus resolved mapping and date format form an idempotency key.
 - `Budget` stores a category/month limit. Actual spend and remaining values are computed from expense transactions.
 - `SavingsGoal`, `SavingsRule` and `SavingsEntry` model virtual savings goals, rule settings, and append-only allocations/releases.
-- `InvestmentSimulation` stores the assumptions/results used for a saved educational scenario, not a holding or order.
+- `InvestmentSimulation` stores assumptions/results for educational scenarios. `InvestmentHolding` stores manually entered values for an exposure guide; it is not connected to market pricing or orders.
+- `BillOccurrence` tracks each monthly fixed-bill occurrence, its planned/paid status, and an optional linked expense transaction.
 - `Alert` stores derived advisory alerts with read/dismiss state and a stable deduplication key.
 
 See [DATABASE.md](./DATABASE.md) for all fields, indexes, invariants, and references.
@@ -136,56 +137,56 @@ These rules keep planned values, actual cash, and simulations separate:
 | Authentication | Registration, login, current-user lookup, HTTP-only session cookie, logout revocation |
 | Onboarding | Student income plan, optional opening balance, timezone/risk preference, fixed expenses, savings target |
 | Transactions | Create, list/filter, read, edit, delete income and expense transactions |
-| CSV import | Bounded upload, column mapping, validation, row-level outcomes, 500-row batched writes, exact-retry idempotency, identical-looking row preservation |
+| CSV import | Bounded upload, preview with merchant-keyword category suggestions, user-reviewed categories, column mapping, row-level outcomes, exact-retry idempotency, identical-looking row preservation |
 | Budgets | User/category/month limits with computed actual spend and remaining budget |
-| Dashboard analytics | Monthly totals, category breakdown, metric-filtered monthly trends |
-| Cash planning | Daily safe-to-spend, upcoming essentials, forecast based on observed expenses with planned essentials as a minimum |
-| Anomaly signals | Explainable JavaScript rule flags unusually large category expenses when history is sufficient |
+| Dashboard analytics | Monthly totals, category breakdown, trends, self-reported planned/impulse summaries, financial health score |
+| Cash planning | Daily safe-to-spend, monthly bill status, upcoming essentials, formula forecast and optional current-month Random Forest discretionary-spend forecast with unpaid bills handled separately |
+| Anomaly signals | Explainable JavaScript fallback plus optional Isolation Forest signal; trained/evaluated on synthetic data and advisory only |
 | Savings | Goals, ledger, bounded release, virtual manual allocations, client-triggered round-up and low-spend allocations, daily limit |
-| Investment education | Server-defined index-fund/liquid-fund/digital-gold assumptions and contribution simulations |
+| Investment education | Server-defined index-fund/liquid-fund/digital-gold assumptions, contribution simulations, manually entered holdings, and a simple exposure threshold |
 | Risk and health | Liquidity/runway guardrail and a weighted heuristic financial-health score |
 | Alerts | Derived budget, unusual-spend, cash-shortage, upcoming-expense and liquidity alerts |
 | What-if | Non-mutating extra-expense, income-reduction, allowance-delay and savings-increase scenarios |
 
 ### How the calculated features work
 
-- **Forecast:** estimates daily spending from recent transaction history (normally the prior three full months; current-month history is a fallback when available). Upcoming essential profile expenses form a minimum expense estimate when they exceed the historical estimate. Planned income is returned separately as expected income; actual cash is unchanged.
-- **Anomaly signal:** compares an expense with the recent three-month average for its category and flags unusually large amounts using a transparent rule. With insufficient history, it does not invent an anomaly. It does not infer impulse intent or fraud.
-- **Savings rules:** round-up amounts are checked against the linked expense and configured step. Low-spend streak rewards verify the configured run of low-spend days against a 30-day baseline and minimum history requirement. Both are API-triggered virtual ledger entries subject to the configured daily limit; no background job moves funds.
+- **Forecast:** an optional current-month Random Forest predicts discretionary daily spend only after its history gate passes. It was evaluated on synthetic user-held-out data. Otherwise a trailing-history formula is used; upcoming unpaid essential bill occurrences are included separately. Planned income is returned separately as expected income; actual cash is unchanged.
+- **Anomaly signal:** explainable category rules remain the fallback. When enabled and history passes the minimum gate, a loopback Isolation Forest can add an experimental unusual-spend signal. It uses synthetic training data and does not infer impulse intent or fraud. User intent labels are self-reported.
+- **Savings rules:** round-ups and low-spend rewards are virtual ledger entries with transaction idempotency, cash/goal/daily-limit safeguards. The daily streak check runs on client activity; there is no background scheduler or bank transfer.
 - **Investment simulator:** compares monthly contribution scenarios using server-defined return assumptions and contribution timing. Results are projections, not observed or guaranteed returns.
 - **Health and alerts:** health is a weighted heuristic across budget adherence, savings consistency, expense stability, emergency liquidity, and investment affordability. Alert listing refreshes derived signals and returns advisory records.
 
 ### Partial or not included
 
-- Automatic transaction category inference is not implemented. Manual entries need a category; a CSV row with no category becomes `other`.
-- There is no trained Python/Pandas/Scikit-learn service. Forecasting and unusual-spend analysis use transparent JavaScript calculations.
-- Anomaly signals do not determine impulse intent or fraud. They only flag spending patterns/rules.
+- Category suggestions use merchant keywords and require user review; they are not learned or personalized.
+- The optional Python/scikit-learn service is experimental and trained on synthetic data. It falls back to Node rules/formulas when unavailable or when history is too short.
+- Impulse labels are self-reported. Unusual-spend rules/models provide separate review prompts and do not establish intent or fraud.
 - Savings rules are invoked through API requests; there is no scheduled background job that autonomously transfers money.
 - CSV import currently expects one amount column and one type/direction column. Separate Debit/Credit columns and additional local date formats require preprocessing.
-- Investment options are simulations using fixed illustrative assumptions; there are no live market prices, brokerage orders, holdings, or bank connections.
-- Emergency mode is a client-visible state derived from liquidity, forecast, alerts and what-if responses; no persisted emergency-mode endpoint exists.
-- This repository has no frontend, UI design system, deployment manifest, or production hosting configuration.
+- Investment options use fixed illustrative assumptions; manual holdings support a threshold warning only. There are no live prices, brokerage orders, or bank connections.
+- Emergency mode is a session-local client reminder and non-mutating simulator; it does not persist or block savings calls.
+- The frontend is a basic React/Vite app, but a production build was not verified because dependencies are not installed. Deployment/hosting is not configured.
 
 ## 7. HTTP API map
 
-All application routes start with `/api/v1`. The contract has 44 operations:
+All application routes start with `/api/v1`. The contract has 53 operations:
 
 | Group | Count | Main paths |
 |---|---:|---|
 | Auth | 4 | `/auth/*` |
 | Profile | 2 | `/profile` |
-| Transactions and CSV | 6 | `/transactions*` |
+| Transactions and CSV | 8 | `/transactions*` including category suggestion and import preview |
 | Budgets | 4 | `/budgets` |
-| Analytics | 5 | `/analytics/*` |
-| Upcoming expenses | 1 | `/expenses/upcoming` |
-| Savings | 11 | `/savings*` including `/savings/releases` |
-| Investment | 5 | `/investment-options`, `/investment-simulations*` |
+| Analytics | 6 | `/analytics/*` including spending intent |
+| Upcoming expenses | 2 | `/expenses/upcoming`, `/expenses/occurrences/:id` |
+| Savings | 12 | `/savings*` including streak checks and releases |
+| Investment | 9 | `/investment-options`, `/investment-simulations*`, `/investment-holdings*` |
 | Financial health | 1 | `/financial-health` |
 | Liquidity | 1 | `/risk/liquidity` |
 | Alerts | 3 | `/alerts*` |
 | What-if | 1 | `/what-if` |
 
-`GET /healthz` is a liveness endpoint outside the versioned 44-operation contract. Exact queries, request bodies, response fields, and error codes are in [API.md](./API.md).
+`GET /healthz` is a liveness endpoint outside the versioned 53-operation contract. Exact queries, request bodies, response fields, and error codes are in [API.md](./API.md).
 
 ## 8. Security and configuration
 
@@ -210,7 +211,7 @@ npm run dev
 
 `GET http://localhost:5000/healthz` returns service liveness. It does not prove MongoDB-backed user flows work. The test suite includes unit tests and integration tests using an isolated MongoDB database whose name must end in `_test`; tests clear collections between cases. Never point `MONGODB_TEST_URI` at development or production data. Full test setup is in [README.md](./README.md).
 
-Latest verified state: **13 Jest suites, 47 tests passed** using the isolated MongoDB test container.
+Verified during this audit: **14 Jest suites / 62 tests passed** on `expensetracker_stage56_test`; **13 Python tests passed**. All 14 client JS/JSX files parse and the production bundle builds successfully.
 
 ## 10. Frontend handoff and related documents
 

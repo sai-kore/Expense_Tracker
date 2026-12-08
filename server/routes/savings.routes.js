@@ -15,6 +15,7 @@ function createSavingsRoutes({ env }) {
   router.delete('/goals/:id', auth, csrf, validate(validators.removeGoal), controller.removeGoal);
   router.get('/rules', auth, validate(validators.getRules), controller.getRules);
   router.put('/rules', auth, csrf, validate(validators.putRules), controller.putRules);
+  router.post('/streak-check', auth, csrf, validate(validators.streakCheck), controller.runDailyLowSpendCheck);
   router.post('/allocations', auth, csrf, validate(validators.createAllocation), controller.createAllocation);
   router.post('/releases', auth, csrf, validate(validators.releaseSavings), controller.releaseSavings);
   router.get('/entries', auth, validate(validators.listEntries), controller.listEntries);

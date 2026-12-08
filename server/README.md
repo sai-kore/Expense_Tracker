@@ -6,13 +6,13 @@ SmartFin is a student-focused finance backend for tracking expenses, planning bu
 
 The `/api/v1` backend contract contains 44 authenticated or public operations across onboarding, transactions, budgets, analytics, savings, simulations, health, liquidity, alerts, and what-if scenarios. The route groups are implemented and covered by automated unit/integration tests. See [`API.md`](./API.md) for request/response details, [`DATABASE.md`](./DATABASE.md) for persistence rules, and [`FRONTEND_GUIDE.md`](./FRONTEND_GUIDE.md) for the frontend integration handoff.
 
-The project uses transparent calculations and rules. It does **not** currently train or serve a Python/scikit-learn model, automatically infer transaction categories, or claim to detect impulse spending. Unusual-spending alerts are rule-based. Micro-savings and investment features are simulations; no money is transferred or invested.
+Most project logic uses transparent calculations and rules. An optional loopback FastAPI service now serves an experimental scikit-learn unusual-spending model trained and evaluated on synthetic data; the Node API keeps its rule-based behavior when that service is disabled or unavailable. The project does not automatically infer transaction categories or claim to detect impulse spending. Micro-savings and investment features are simulations; no money is transferred or invested.
 
 ## Features
 
 - Student registration, cookie-based sessions, profile onboarding, income plans, fixed expenses, budgets, and savings goals.
 - Manual transactions, CSV statement import with validation and duplicate detection, searchable transaction history, budget totals, category breakdowns, and monthly trends.
-- Cash-flow forecasting, safe-to-spend estimates, upcoming essential expenses, rule-based unusual-spend signals, liquidity/runway checks, and a heuristic financial-health score.
+- Cash-flow forecasting, safe-to-spend estimates, upcoming essential expenses, rule and optional experimental ML unusual-spend signals, liquidity/runway checks, and a heuristic financial-health score.
 - Virtual savings goals and allocations, configurable round-up and low-spend rules, and a savings ledger. Allocation requests are explicit and never debit a bank account.
 - Educational projections for index-fund, liquid-fund, and digital-gold scenarios using server-defined return assumptions and beginning/end contribution timing.
 - Derived alerts and non-mutating what-if scenarios for extra expenses, reduced income, allowance delays, and increased savings.
@@ -23,7 +23,7 @@ The project uses transparent calculations and rules. It does **not** currently t
 - Round-up and low-spend allocations are initiated by the client through the savings API; they do not trigger a bank transfer.
 - Investment returns are illustrative assumptions, not live product data, guarantees, personalized recommendations, or actual holdings.
 - Alerts are refreshed from current analytics when `GET /alerts` is called. Financial health, anomaly, savings, and liquidity scores/signals are project heuristics, not validated financial standards.
-- A frontend, deployment configuration, and trained ML model are not included in this server folder.
+- The Python model and service live in the project-level `ml/` directory. Synthetic evaluation is not real-world validation; anomaly results are advisory review prompts.
 
 ## Technology
 
@@ -90,9 +90,22 @@ fetch('http://localhost:5000/api/v1/auth/me', {
 
 For unsafe browser requests, send a same-site `Origin` or `Referer` that matches the configured allowlist. See `config/cors.js` and `middleware/csrfProtect.js`.
 
+## Optional local anomaly ML service
+
+The backend can call the project-level FastAPI service on loopback. From the project root, install the Python packages, generate synthetic data, train/evaluate once, then start the service:
+
+```bash
+python3 -m pip install -r ml/requirements.txt
+python3 ml/data/generate_synthetic.py
+python3 ml/train_anomaly.py
+uvicorn ml.service:app --host 127.0.0.1 --port 8001
+```
+
+Set `ML_SERVICE_URL=http://127.0.0.1:8001` in `server/.env`. The service address is restricted to loopback. Analytics keeps its Node rule results if ML is off, unavailable, or times out. Repeated model selection should use `python3 ml/train_anomaly.py --validation-only`; run the full training command once for final test metrics on that generated split.
+
 ## Latest verification
 
-Last verified on 2026-12-07: **13 Jest suites passed, 47 tests passed** using the isolated MongoDB test container. Run the full test command below after pulling later changes.
+Last verified on 2026-12-08: **14 Jest suites passed, 56 tests passed** using the isolated MongoDB test database.
 
 ## Run the full test suite
 

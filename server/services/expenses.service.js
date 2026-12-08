@@ -1,10 +1,67 @@
 const Profile = require('../models/Profile');
+const BillOccurrence = require('../models/BillOccurrence');
+const Transaction = require('../models/Transaction');
 const { DEFAULT_TIMEZONE } = require('../utils/date');
 const { parsePagination, paginationMeta } = require('../utils/pagination');
 const { paiseToRupees } = require('../utils/money');
 const { HttpError } = require('../utils/errors');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function monthSerial(month) {
+  const [year, number] = month.split('-').map(Number);
+  return year * 12 + number - 1;
+}
+
+function monthFromSerial(serial) {
+  return `${Math.floor(serial / 12)}-${String((serial % 12) + 1).padStart(2, '0')}`;
+}
+
+function billDueDate(expense, month) {
+  const [year, number] = month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return `${month}-${String(Math.min(expense.dueDay, lastDay)).padStart(2, '0')}`;
+}
+
+async function ensureBillOccurrences(userId, profile, from, to) {
+  if (!profile || !profile.fixedExpenses?.length || from > to) return;
+  const first = monthSerial(from.slice(0, 7));
+  const last = monthSerial(to.slice(0, 7));
+  const existing = await BillOccurrence.find({
+    userId,
+    fixedExpenseId: { $in: profile.fixedExpenses.map((expense) => expense._id) },
+    month: { $gte: monthFromSerial(first), $lte: monthFromSerial(last) },
+  }).lean();
+  const byKey = new Map(existing.map((item) => [`${item.fixedExpenseId}:${item.month}`, item]));
+  const writes = [];
+  for (let serial = first; serial <= last; serial += 1) {
+    const month = monthFromSerial(serial);
+    for (const expense of profile.fixedExpenses) {
+      const key = `${expense._id}:${month}`;
+      const found = byKey.get(key);
+      if (found?.status === 'paid') continue;
+      const fields = {
+        dueDate: billDueDate(expense, month),
+        name: expense.name,
+        category: expense.category,
+        amountPaise: expense.amountPaise,
+        isEssential: expense.isEssential,
+      };
+      if (found) {
+        writes.push(BillOccurrence.updateOne({ _id: found._id, status: 'planned' }, { $set: fields }));
+      } else {
+        writes.push(BillOccurrence.updateOne(
+          { userId, fixedExpenseId: expense._id, month },
+          { $setOnInsert: { userId, fixedExpenseId: expense._id, month, status: 'planned', ...fields } },
+          { upsert: true },
+        ));
+      }
+    }
+  }
+  const results = await Promise.allSettled(writes);
+  const duplicate = results.find((result) => result.status === 'rejected' && result.reason?.code !== 11000);
+  if (duplicate) throw duplicate.reason;
+}
 
 function localDateString(date, timezone) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
@@ -55,14 +112,41 @@ async function listUpcoming(userId, query = {}) {
   if (daysBetweenInclusive(from, to) > 90) throw new HttpError(422, 'VALIDATION_ERROR', 'Upcoming expense range cannot exceed 90 days');
   const { page, limit, skip } = parsePagination(query);
   if (!profile) return { items: [], pagination: paginationMeta(page, limit, 0), from, to };
-  const all = occurrences(profile, from, to, query.essentialOnly === true);
-  const items = all.slice(skip, skip + limit).map(({ _amountPaise, ...item }) => item);
+  const monthStart = today.slice(0, 7) + '-01';
+  const visibleFrom = from <= today && today <= to && from > monthStart ? monthStart : from;
+  await ensureBillOccurrences(userId, profile, visibleFrom, to);
+  const filter = { userId, dueDate: { $gte: visibleFrom, $lte: to } };
+  if (query.essentialOnly === true) filter.isEssential = true;
+  const all = await BillOccurrence.find(filter).sort({ dueDate: 1, name: 1, _id: 1 }).lean();
+  const items = all.slice(skip, skip + limit).map((item) => ({
+    occurrenceId: String(item._id),
+    sourcePlanId: String(item.fixedExpenseId),
+    name: item.name,
+    category: item.category,
+    amount: paiseToRupees(item.amountPaise),
+    dueDate: item.dueDate,
+    isEssential: item.isEssential,
+    status: item.status,
+    isOverdue: item.status === 'planned' && item.dueDate < today,
+    ...(item.transactionId ? { transactionId: String(item.transactionId) } : {}),
+  }));
   return { items, pagination: paginationMeta(page, limit, all.length), from, to };
 }
 
 async function sumUpcomingEssential(profile, from, to) {
   if (!profile) return 0;
   if (from > to) return 0;
+  if (profile.userId) {
+    const monthStart = `${from.slice(0, 7)}-01`;
+    await ensureBillOccurrences(profile.userId, profile, monthStart, to);
+    const outstanding = await BillOccurrence.find({
+      userId: profile.userId,
+      dueDate: { $gte: monthStart, $lte: to },
+      isEssential: true,
+      status: 'planned',
+    }).select('amountPaise').lean();
+    return outstanding.reduce((total, item) => total + item.amountPaise, 0);
+  }
   const [startYear, startMonth] = from.split('-').map(Number);
   const [endYear, endMonth] = to.split('-').map(Number);
   const firstSerial = startYear * 12 + startMonth - 1;
@@ -92,4 +176,29 @@ async function sumUpcomingEssential(profile, from, to) {
   return total;
 }
 
-module.exports = { listUpcoming, sumUpcomingEssential, localDateString, addDays, daysBetweenInclusive, occurrences };
+async function updateBillOccurrence(userId, id, body) {
+  const occurrence = await BillOccurrence.findOne({ _id: id, userId });
+  if (!occurrence) throw new HttpError(404, 'NOT_FOUND', 'Bill occurrence was not found');
+  let transactionId;
+  if (body.status === 'paid' && body.transactionId) {
+    const transaction = await Transaction.findOne({ _id: body.transactionId, userId }).select('_id type').lean();
+    if (!transaction) throw new HttpError(404, 'NOT_FOUND', 'Linked transaction was not found');
+    if (transaction.type !== 'expense') throw new HttpError(422, 'VALIDATION_ERROR', 'A bill can only link to an expense transaction');
+    transactionId = transaction._id;
+  }
+  occurrence.status = body.status;
+  occurrence.transactionId = transactionId;
+  occurrence.paidAt = body.status === 'paid' ? new Date() : undefined;
+  await occurrence.save();
+  return {
+    occurrenceId: String(occurrence._id),
+    sourcePlanId: String(occurrence.fixedExpenseId),
+    name: occurrence.name,
+    amount: paiseToRupees(occurrence.amountPaise),
+    dueDate: occurrence.dueDate,
+    status: occurrence.status,
+    ...(occurrence.transactionId ? { transactionId: String(occurrence.transactionId) } : {}),
+  };
+}
+
+module.exports = { listUpcoming, sumUpcomingEssential, updateBillOccurrence, ensureBillOccurrences, localDateString, addDays, daysBetweenInclusive, occurrences };

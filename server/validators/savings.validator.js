@@ -21,6 +21,8 @@ const rulesBody = z.object({
   dailySavingsLimit: z.number().finite().refine((value) => {
     try { require('../utils/money').rupeesToPaise(value, { allowZero: true }); return true; } catch { return false; }
   }, 'Must be a non-negative amount with at most two decimal places'),
+  automationGoalId: objectIdSchema.nullable().optional(),
+  lowSpendReward: positiveMoneySchema.optional().default(20),
 }).strict();
 const createAllocation = z.object({
   goalId: objectIdSchema,
@@ -61,4 +63,5 @@ module.exports = {
   releaseSavings: { body: releaseSavings },
   listEntries: { query: entriesQuery },
   getEntry: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
+  streakCheck: { query: z.object({}).strict(), body: z.object({}).strict() },
 };

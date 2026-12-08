@@ -20,6 +20,7 @@ const createBody = z.object({
   amount: positiveMoneySchema,
   type: z.enum(['income', 'expense']),
   category: z.string().trim().min(1).max(40).transform((value) => value.toLowerCase()),
+  spendingIntent: z.enum(['planned', 'impulse']).nullable().optional(),
   date: transactionDateSchema,
   notes: z.string().max(500).optional().default(''),
   source: z.literal('manual').optional(),
@@ -30,6 +31,7 @@ const updateBody = z.object({
   amount: positiveMoneySchema.optional(),
   type: z.enum(['income', 'expense']).optional(),
   category: z.string().trim().min(1).max(40).transform((value) => value.toLowerCase()).optional(),
+  spendingIntent: z.enum(['planned', 'impulse']).nullable().optional(),
   date: transactionDateSchema.optional(),
   notes: z.string().max(500).optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');

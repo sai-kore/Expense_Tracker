@@ -60,6 +60,8 @@ function ruleDto(rule) {
     lowSpendStreakEnabled: rule?.lowSpendStreakEnabled ?? DEFAULT_RULES.lowSpendStreakEnabled,
     streakDays: rule?.streakDays ?? DEFAULT_RULES.streakDays,
     dailySavingsLimit: paiseToRupees(rule?.dailySavingsLimitPaise ?? 10000),
+    automationGoalId: rule?.automationGoalId ? String(rule.automationGoalId) : null,
+    lowSpendReward: paiseToRupees(rule?.lowSpendRewardPaise ?? 2000),
   };
 }
 
@@ -166,6 +168,9 @@ async function deleteGoal(userId, id) {
   if (!goal) throw new HttpError(404, 'NOT_FOUND', 'Savings goal was not found');
   const savedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
   if (savedPaise > 0) throw new HttpError(409, 'GOAL_HAS_BALANCE', 'Release the goal balance before deleting it');
+  if (await SavingsRule.exists({ userId, automationGoalId: goal._id })) {
+    throw new HttpError(409, 'GOAL_USED_BY_AUTOMATION', 'Change the automatic savings goal before deleting this goal');
+  }
   await SavingsGoal.deleteOne({ _id: goal._id, userId });
   return { deleted: true };
 }
@@ -178,9 +183,23 @@ async function putRules(userId, body) {
   const roundUpToPaise = rupeesToPaise(body.roundUpTo);
   if (!ROUND_UP_STEPS_PAISE.has(roundUpToPaise)) throw new HttpError(422, 'VALIDATION_ERROR', 'roundUpTo must be 1, 5, 10, 50, or 100 rupees');
   const dailySavingsLimitPaise = rupeesToPaise(body.dailySavingsLimit, { allowZero: true });
+  const lowSpendRewardPaise = rupeesToPaise(body.lowSpendReward ?? 20);
+  const previous = await SavingsRule.findOne({ userId }).lean();
+  let automationGoalId = body.automationGoalId === undefined ? previous?.automationGoalId : body.automationGoalId;
+  if (!automationGoalId && (body.roundUpEnabled || body.lowSpendStreakEnabled)) {
+    const defaultGoal = await SavingsGoal.findOne({ userId, status: 'active' }).sort({ createdAt: 1, _id: 1 }).select('_id').lean();
+    automationGoalId = defaultGoal?._id;
+  }
+  if ((body.roundUpEnabled || body.lowSpendStreakEnabled) && !automationGoalId) {
+    throw new HttpError(422, 'SAVINGS_GOAL_REQUIRED', 'Create an active savings goal before enabling automatic savings rules');
+  }
+  if (automationGoalId && (body.roundUpEnabled || body.lowSpendStreakEnabled)) {
+    const goal = await SavingsGoal.findOne({ _id: automationGoalId, userId, status: 'active' }).select('_id').lean();
+    if (!goal) throw new HttpError(422, 'SAVINGS_GOAL_REQUIRED', 'Choose an active savings goal for automatic allocations');
+  }
   const rule = await SavingsRule.findOneAndUpdate(
     { userId },
-    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise }, $setOnInsert: { userId } },
+    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise, lowSpendRewardPaise, ...(automationGoalId ? { automationGoalId } : {}) }, ...(automationGoalId ? {} : { $unset: { automationGoalId: 1 } }), $setOnInsert: { userId } },
     { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
   ).lean();
   return ruleDto(rule);
@@ -197,6 +216,54 @@ async function assertAutomatedDailyLimit(userId, timezone, amountPaise, rules) {
   if (amountPaise > Math.max(0, rules.dailySavingsLimitPaise - usedPaise)) {
     throw new HttpError(409, 'DAILY_SAVINGS_LIMIT', 'Allocation exceeds the configured daily savings limit');
   }
+}
+
+async function autoRoundUpForTransaction(userId, transaction) {
+  if (transaction.type !== 'expense') return null;
+  const rule = await SavingsRule.findOne({ userId }).lean();
+  if (!rule?.roundUpEnabled) return null;
+  const stepPaise = rule.roundUpToPaise;
+  const amountPaise = (stepPaise - (transaction.amountPaise % stepPaise)) % stepPaise;
+  if (!amountPaise) return { status: 'not_needed', amount: 0 };
+  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured' };
+  return withUserLock(userId, async () => {
+    if (await SavingsEntry.exists({ userId, triggerTransactionId: transaction._id, source: 'round_up' })) {
+      return { status: 'already_allocated', amount: paiseToRupees(amountPaise) };
+    }
+    const goal = await SavingsGoal.findOne({ _id: rule.automationGoalId, userId, status: 'active' });
+    if (!goal) return { status: 'skipped', reason: 'no_active_goal' };
+    const currentSavedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+    if (amountPaise > goal.targetAmountPaise - currentSavedPaise) return { status: 'skipped', reason: 'goal_target_near' };
+    const { profile, timezone } = await userContext(userId);
+    const today = localDateString(new Date(), timezone);
+    if (localDateString(new Date(transaction.date), timezone) !== today) {
+      return { status: 'skipped', reason: 'not_today' };
+    }
+    try { await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule); }
+    catch (err) {
+      if (err.code === 'DAILY_SAVINGS_LIMIT') return { status: 'skipped', reason: 'daily_limit' };
+      throw err;
+    }
+    const reservedPaise = await totalReserved(userId);
+    const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
+    if (actualCashPaise === null) return { status: 'skipped', reason: 'opening_balance_missing' };
+    if (amountPaise > Math.max(0, actualCashPaise - reservedPaise)) {
+      return { status: 'skipped', reason: 'insufficient_available_cash' };
+    }
+    let entry;
+    try {
+      entry = await SavingsEntry.create({
+        userId, goalId: goal._id, kind: 'allocation', amountPaise, source: 'round_up',
+        triggerTransactionId: transaction._id, note: 'Automatic expense round-up',
+      });
+    } catch (err) {
+      if (err.code === 11000) return { status: 'already_allocated', amount: paiseToRupees(amountPaise) };
+      throw err;
+    }
+    const nextSavedPaise = currentSavedPaise + amountPaise;
+    if (nextSavedPaise >= goal.targetAmountPaise) { goal.status = 'completed'; await goal.save(); }
+    return { status: 'allocated', amount: paiseToRupees(amountPaise), goalName: goal.name, entryId: String(entry._id) };
+  });
 }
 
 function shiftCalendarDate(dateText, days) {
@@ -247,6 +314,37 @@ async function assertLowSpendStreak(userId, timezone, streakDays) {
   }
 }
 
+async function runDailyLowSpendCheck(userId) {
+  const rule = await SavingsRule.findOne({ userId }).lean();
+  if (!rule?.lowSpendStreakEnabled) return { status: 'disabled' };
+  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured' };
+  const { timezone } = await userContext(userId);
+  const today = localDateString(new Date(), timezone);
+  const idempotencyKey = `auto-low-spend:${today}:${rule.streakDays}`;
+  const prior = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
+  if (prior) return { status: 'already_allocated', amount: paiseToRupees(prior.amountPaise), entryId: String(prior._id) };
+  try { await assertLowSpendStreak(userId, timezone, rule.streakDays); }
+  catch (err) {
+    if (err.code === 'LOW_SPEND_HISTORY_INSUFFICIENT') return { status: 'insufficient_history' };
+    if (err.code === 'LOW_SPEND_STREAK_NOT_MET') return { status: 'not_qualified' };
+    throw err;
+  }
+  try {
+    const allocation = await createAllocation(userId, {
+      goalId: String(rule.automationGoalId), amount: paiseToRupees(rule.lowSpendRewardPaise || 2000),
+      source: 'low_spend_streak', idempotencyKey,
+      note: `Automatic reward for ${rule.streakDays} completed low-spend days`,
+    });
+    return { status: 'allocated', amount: paiseToRupees(rule.lowSpendRewardPaise || 2000), entryId: allocation.entry.id };
+  } catch (err) {
+    if (['DAILY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE'].includes(err.code)) {
+      return { status: 'skipped', reason: err.code.toLowerCase() };
+    }
+    if (err.code === 'DUPLICATE_ALLOCATION') return { status: 'already_allocated' };
+    throw err;
+  }
+}
+
 async function createAllocation(userId, body) {
   return withUserLock(userId, async () => {
     const goal = await SavingsGoal.findOne({ _id: body.goalId, userId });
@@ -277,6 +375,9 @@ async function createAllocation(userId, body) {
     if (body.source !== 'manual') await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule || { dailySavingsLimitPaise: 10000 });
     const reservedPaise = await totalReserved(userId);
     const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
+    if (body.source !== 'manual' && actualCashPaise === null) {
+      throw new HttpError(409, 'OPENING_BALANCE_REQUIRED', 'Set an opening balance before enabling automatic savings allocations');
+    }
     if (actualCashPaise !== null && amountPaise > Math.max(0, actualCashPaise - reservedPaise)) {
       throw new HttpError(409, 'INSUFFICIENT_AVAILABLE_CASH', 'Available cash is insufficient for this savings allocation');
     }
@@ -352,6 +453,7 @@ async function getEntry(userId, id) {
 module.exports = {
   getOverview, listGoals, createGoal, updateGoal, deleteGoal,
   getRules, putRules, createAllocation, releaseSavings, listEntries, getEntry,
+  autoRoundUpForTransaction, runDailyLowSpendCheck,
   // Used by tests and future rule-trigger workflows.
   DEFAULT_RULES,
 };

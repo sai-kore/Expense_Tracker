@@ -2,7 +2,7 @@
 
 **Contract version:** 1.0 · **Base path:** `/api/v1` · **Currency:** INR · **Content type:** JSON except CSV upload.
 
-This contract defines **44 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
+This contract defines **53 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
 
 ## Contract rules
 
@@ -41,9 +41,9 @@ The authenticated user's ID comes only from verified auth middleware. Every read
 - `openingBalance` is actual cash at `openingBalanceAsOf`. Actual cash at a requested date is `openingBalance + posted income transactions - posted expense transactions` on/after that date. Virtual savings allocations do **not** move or subtract cash: they are earmarks of that cash.
 - `reservedSavings` is the positive net virtual ledger balance; `availableCash = max(0, actualCash - reservedSavings)`. Do not subtract reservations twice. `availableToSpend = max(0, actualCash - reservedSavings - upcoming essential expenses due in the selected horizon)`. A forecast is a projection, never a posted transaction.
 - Planned income may be included in forecast only as explicitly labeled `expectedRemainingIncome`; do not include it in actual cash or monthly actual income.
-- Investment simulations are educational projections only. They never create holdings, debit cash, reserve savings, execute orders, or represent real investment performance.
+- Investment simulations are educational projections only. They do not create holdings, debit cash, reserve savings, execute orders, or represent real investment performance. Manually entered holding values are separate and used only for exposure guidance.
 
-## Endpoint index (44 operations)
+## Endpoint index (53 operations)
 
 | # | Method | Path | Auth | Purpose |
 |---:|---|---|---|---|
@@ -92,7 +92,7 @@ The authenticated user's ID comes only from verified auth middleware. Every read
 |43|DELETE|`/alerts/:id`|Required|Dismiss alert|
 |44|POST|`/what-if`|Required|Run non-mutating scenario|
 
-Emergency Mode is implemented as a client-visible response mode using the liquidity and forecast endpoints, not as a separate persisted server session in v1. This keeps the v1 contract at 44 operations and avoids implying that the server moves money or changes actual investments.
+Emergency Mode is implemented as a client-visible response mode using the liquidity and forecast endpoints, not as a separate persisted server session in v1. This keeps emergency mode as a client-side presentation and avoids implying that the server moves money or changes actual investments.
 
 ## Authentication (4)
 
@@ -202,7 +202,7 @@ Query `month`; only current or future month. Returns `{month,asOf,currentActualC
 
 ### 21. `GET /analytics/anomalies` — Required
 
-Query: `month`, pagination, optional `severity=low|moderate|high`. Returns owned expense transactions flagged by explainable rules: `transactionId,amount,category,date,severity,reason,baselineAmount`. Insufficient history returns an empty list and `meta.dataQuality`, not fabricated anomalies. This is an unusual-spend signal, not a claim of impulse or fraud.
+Query: `month`, pagination, optional `severity=low|moderate|high`. Returns owned expense transactions flagged by existing explainable rules and, when the optional local ML service is available and history passes its gate, an experimental `experimental_isolation_forest` signal. Existing fields include `transactionId,amount,category,date,severity,reason,baselineAmount,signals`; ML-flagged results may also include `modelScore`. When configured, `meta.mlModelStatus` is `available` or `unavailable`. An unavailable service leaves the rule results intact. Insufficient history uses the rule fallback; the model never claims impulse or fraud. The model was trained on synthetic data, so all returned signals are advisory review prompts, not real-world validated findings.
 
 ### 22. `GET /expenses/upcoming` — Required
 
@@ -290,7 +290,7 @@ Query optional `proposedMonthlyInvestment` rupees ≥0 and `horizonDays` 1–90 
 
 ### 41. `GET /alerts` — Required
 
-Query pagination plus optional `unread=true|false,type,severity`. Returns owned, non-dismissed alerts `{id,type,severity,title,message,readAt,createdAt,sourceRef}`. Each list request idempotently refreshes derived alerts from current budget thresholds (≥80%), rule-based unusual-spend signals, forecast shortage risk, essential expenses due within seven days, and runway under seven days. Generated records use stable deduplication keys; this read-through refresh can create/update alert records. Messages are plain text and must not be rendered as untrusted HTML.
+Query pagination plus optional `unread=true|false,type,severity`. Returns owned, non-dismissed alerts `{id,type,severity,title,message,readAt,createdAt,sourceRef}`. Each list request idempotently refreshes derived alerts from current budget thresholds (≥80%), rule and optional local ML unusual-spend signals, forecast shortage risk, essential expenses due within seven days, and runway under seven days. Generated records use stable deduplication keys; this read-through refresh can create/update alert records. Messages are plain text and must not be rendered as untrusted HTML.
 
 ### 42. `PATCH /alerts/:id/read` — Required
 
@@ -306,7 +306,7 @@ No body; soft-dismisses an owned alert, returns `{ "success":true,"data":{"delet
 
 Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount is positive rupees per month; `durationMonths` is 1–12 (default 1); `allowance_delay` may include `delayDays` 1–90 (default 30). For allowance delay, actual cash and current available-to-spend remain unchanged because unreceived planned income was never counted as cash; predicted month-end cash decreases only if the delay crosses month-end. Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend,upcomingEssentialExpenses},scenario:{type,amount,durationMonths,delayDays?},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning,estimatedRunwayDays},emergencyActions,recommendations,assumptions}`. Emergency actions include essential expenses to protect, whether suggested contributions should pause, optional fixed expenses to review, and estimated days remaining. Extra expense and income reduction model a recurring monthly shock over the duration; allowance delay models one postponed allowance; savings increase models virtual earmarking, not a cash outflow. Only the current-month occurrence adjusts predicted current month-end cash. Unknown actual cash remains `null`. Does not persist a transaction, savings entry, investment, or alert.
 
-Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 44-operation v1 contract. The UI can enter/exit its mode locally based on `/risk/liquidity`, `/analytics/forecast`, and alerts; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
+Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 53-operation v1 contract. The UI can enter or exit the reminder locally; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
 
 ## Validation examples and implementation notes
 
@@ -319,3 +319,44 @@ Emergency mode is a **client-visible state derived from liquidity risk**, not a 
 - CSV import uses a content/mapping/date-format idempotency key for exact retries; separate source rows remain distinct even when date, amount, type, and description match. Rows report imported, duplicate, and failed outcomes.
 - Use database transactions for multi-document mutations where MongoDB deployment supports them; otherwise use idempotent ledger patterns and compensating writes.
 
+
+
+## Additional implemented operations (45–53)
+
+These routes are included in the 53-operation count above. They use the same authentication, ownership, validation, and response-envelope rules as the other endpoints.
+
+### 45. `POST /transactions/category-suggestion` — Required
+
+Body `{ "description": "Zomato order" }`. Returns a merchant-keyword suggestion `{category, confidence, reason}` or a null category when ambiguous. This is a transparent rule-based suggestion, not a trained model; the user chooses or edits the category.
+
+### 46. `POST /transactions/import/preview` — Required
+
+Multipart `file` plus optional `mapping` and `dateFormat`, using the same limits and column rules as CSV import. Returns row numbers, descriptions, suggested categories, confidence, and reasons. Preview does not save transactions. Confirm import separately through `POST /transactions/import`, passing user-reviewed category overrides.
+
+### 47. `GET /analytics/spending-intent` — Required
+
+Returns counts and totals for the authenticated user's self-reported `planned` and `impulse` expense labels over the selected month. Missing labels are not inferred. These labels are not model inputs for the anomaly detector and do not establish that a purchase was objectively impulsive.
+
+### 48. `PATCH /expenses/occurrences/:id` — Required
+
+Body `{ "status":"paid", "transactionId":"665000000000000000000020" }` or `{ "status":"planned" }`. Marks only the selected user's monthly fixed-bill occurrence as paid/planned and may link an owned expense transaction. A later month's occurrence is separate; paying one occurrence does not mark future months paid. This does not create a transaction.
+
+### 49. `POST /savings/streak-check` — Required
+
+Empty body. Checks today's low-spend streak for the configured goal and local timezone. The daily key makes repeated checks idempotent. A qualifying reward is a virtual allocation subject to the daily cap, goal target, and available-cash checks. It is currently triggered by client activity; the server does not run a background scheduler.
+
+### 50. `GET /investment-holdings` — Required
+
+Paged list of user-entered holdings with `label`, `assetType`, `currentValue`, and optional note. Values are manually maintained, not market prices. The response includes an exposure summary and a risk-profile-based volatile-asset threshold.
+
+### 51. `POST /investment-holdings` — Required
+
+Body `{ "label":"Index fund", "assetType":"equity", "currentValue":1000, "note":"optional" }`. Creates a user-entered holding record. It does not place an order or change cash.
+
+### 52. `PATCH /investment-holdings/:id` — Required
+
+Accepts a non-empty subset of the holding creation fields to update a user's record. Unowned IDs return `404`.
+
+### 53. `DELETE /investment-holdings/:id` — Required
+
+Deletes the selected user's holding record only. No sale or redemption is placed.

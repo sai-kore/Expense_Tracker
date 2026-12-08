@@ -24,6 +24,7 @@ function transactionDto(doc) {
     id: String(item._id), description: item.description, amount: paiseToRupees(item.amountPaise),
     type: item.type, category: item.category, date: new Date(item.date).toISOString(),
     source: item.source, createdAt: new Date(item.createdAt).toISOString(),
+    ...(item.spendingIntent ? { spendingIntent: item.spendingIntent } : {}),
     ...(item.notes ? { notes: item.notes } : {}),
   };
 }
@@ -36,11 +37,19 @@ async function createTransaction(userId, body) {
     amountPaise: rupeesToPaise(body.amount),
     type: body.type,
     category: body.category,
+    ...(body.spendingIntent ? { spendingIntent: body.spendingIntent } : {}),
     date: eventDate(body.date, timezone),
     notes: body.notes || '',
     source: 'manual',
   });
-  return transactionDto(doc);
+  const dto = transactionDto(doc);
+  try {
+    const automaticSavings = await require('./savings.service').autoRoundUpForTransaction(userId, doc);
+    return automaticSavings ? { ...dto, automaticSavings } : dto;
+  } catch (_error) {
+    // A failed optional automation must never lose an already-saved transaction or invite a duplicate retry.
+    return { ...dto, automaticSavings: { status: 'unavailable' } };
+  }
 }
 
 async function listTransactions(userId, query) {
@@ -87,6 +96,7 @@ async function updateTransaction(userId, id, body) {
   if (body.amount !== undefined) doc.amountPaise = rupeesToPaise(body.amount);
   if (body.type !== undefined) doc.type = body.type;
   if (body.category !== undefined) doc.category = body.category;
+  if (body.spendingIntent !== undefined) doc.spendingIntent = body.spendingIntent || undefined;
   if (body.notes !== undefined) doc.notes = body.notes;
   if (body.date !== undefined) doc.date = eventDate(body.date, await getTimezone(userId));
   await doc.save();

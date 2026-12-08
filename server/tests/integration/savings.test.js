@@ -39,6 +39,7 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await setCashProfile(agent);
     expect((await agent.get('/api/v1/savings/rules').expect(200)).body.data).toEqual({
       roundUpEnabled: false, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100,
+      automationGoalId: null, lowSpendReward: 20,
     });
     const goal = await createGoal(agent, 1000);
     const allocation = await agent.post('/api/v1/savings/allocations').send({
@@ -90,16 +91,16 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await agent.post('/api/v1/savings/goals').send({ name: 'Past', targetAmount: 50, deadline: dayOffset(-1) }).expect(422);
   });
 
-  test('round-up allocations must match the configured step, are idempotent, and protect linked transactions', async () => {
+  test('manual and automatic round-ups match the configured step, remain idempotent, and protect linked transactions', async () => {
     const { agent, userId } = await authenticatedAgent();
     await setCashProfile(agent);
     const goal = await createGoal(agent, 1000);
-    await agent.put('/api/v1/savings/rules').send({
-      roundUpEnabled: true, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100,
-    }).expect(200);
     const transaction = await agent.post('/api/v1/transactions').send({
       description: 'Coffee', amount: 23.5, type: 'expense', category: 'food', date: localToday(),
     }).expect(201);
+    await agent.put('/api/v1/savings/rules').send({
+      roundUpEnabled: true, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100,
+    }).expect(200);
     await agent.post('/api/v1/savings/allocations').send({
       goalId: goal.id, amount: 6, source: 'round_up', transactionId: transaction.body.data.id,
     }).expect(422);
@@ -111,7 +112,15 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
       goalId: goal.id, amount: 6.5, source: 'round_up', transactionId: transaction.body.data.id,
     }).expect(409);
     await agent.delete(`/api/v1/transactions/${transaction.body.data.id}`).expect(409);
-    expect(await SavingsEntry.countDocuments({ userId })).toBe(1);
+    const automatic = await agent.post('/api/v1/transactions').send({
+      description: 'Coffee', amount: 23.5, type: 'expense', category: 'food', date: localToday(),
+    }).expect(201);
+    expect(automatic.body.data.automaticSavings).toMatchObject({ status: 'allocated', amount: 6.5, goalName: 'Laptop' });
+    expect(await SavingsEntry.countDocuments({ userId, triggerTransactionId: automatic.body.data.id, source: 'round_up' })).toBe(1);
+    const automaticTransaction = await Transaction.findById(automatic.body.data.id);
+    expect(await require('../../services/savings.service').autoRoundUpForTransaction(userId, automaticTransaction)).toMatchObject({ status: 'already_allocated', amount: 6.5 });
+    expect(await SavingsEntry.countDocuments({ userId })).toBe(2);
+    expect(automaticTransaction).toBeTruthy();
   });
 
   test('enforces available cash, goal target, daily automated limit, and idempotency', async () => {
@@ -154,6 +163,11 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await agent.post('/api/v1/savings/allocations').send({
       goalId: goal.id, amount: 20, source: 'low_spend_streak', idempotencyKey: 'streak-demo-1',
     }).expect(409);
+    const firstCheck = await agent.post('/api/v1/savings/streak-check').send({}).expect(200);
+    expect(firstCheck.body.data).toMatchObject({ status: 'allocated', amount: 20 });
+    const secondCheck = await agent.post('/api/v1/savings/streak-check').send({}).expect(200);
+    expect(secondCheck.body.data.status).toBe('already_allocated');
+    expect(await SavingsEntry.countDocuments({ userId, source: 'low_spend_streak' })).toBe(2);
   });
 
   test('lists and reads only the authenticated user savings ledger', async () => {

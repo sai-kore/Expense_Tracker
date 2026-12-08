@@ -40,5 +40,6 @@ module.exports = {
   trends: { query: trendsQuery },
   forecast: { query: summaryQuery },
   anomalies: { query: anomalyQuery },
+  spendingIntent: { query: summaryQuery },
   upcoming: { query: upcomingQuery },
 };

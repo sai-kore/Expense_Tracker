@@ -3,12 +3,34 @@ const {
   currentMonth, authenticatedAgent,
 } = require('./helpers');
 const Transaction = require('../../models/Transaction');
+const SavingsEntry = require('../../models/SavingsEntry');
+
+function localToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.filter((item) => item.type !== 'literal').map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
 
 beforeAll(connectTestDatabase);
 afterAll(closeTestDatabase);
 beforeEach(clearTestDatabase);
 
 describe('transactions and CSV import API', () => {
+  test('suggests a short merchant name and records optional self-reported spending intent', async () => {
+    const { agent } = await authenticatedAgent();
+    const suggestion = await agent.post('/api/v1/transactions/category-suggestion').send({ description: 'zomato' }).expect(200);
+    expect(suggestion.body.data).toMatchObject({ category: 'food', needsReview: true, trainingData: 'synthetic_student_examples' });
+    const ambiguous = await agent.post('/api/v1/transactions/category-suggestion').send({ description: 'xyzzy qwerty' }).expect(200);
+    expect(ambiguous.body.data).toMatchObject({ category: null, needsReview: true });
+    const transaction = await agent.post('/api/v1/transactions').send({
+      description: 'Unplanned snacks', amount: 140, type: 'expense', category: 'food',
+      spendingIntent: 'impulse', date: `${currentMonth()}-05`,
+    }).expect(201);
+    expect(transaction.body.data.spendingIntent).toBe('impulse');
+    const changed = await agent.patch(`/api/v1/transactions/${transaction.body.data.id}`).send({ spendingIntent: 'planned' }).expect(200);
+    expect(changed.body.data.spendingIntent).toBe('planned');
+  });
+
   test('creates, filters, reads, updates, and deletes owned transactions; budget uses actual expenses', async () => {
     const { agent } = await authenticatedAgent();
     const month = currentMonth();
@@ -81,6 +103,28 @@ describe('transactions and CSV import API', () => {
       .expect(201);
     expect(retry.body.data).toMatchObject({ imported: 0, duplicates: 2, failed: 0 });
     expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(2);
+  });
+
+  test('applies configured round-ups to newly imported same-day expenses within safety limits', async () => {
+    const { agent, userId } = await authenticatedAgent();
+    const today = localToday();
+    await agent.put('/api/v1/profile').send({
+      monthlyAllowance: 10000, monthlyStipend: 0, monthlyOtherIncome: 0,
+      openingBalance: 10000, openingBalanceAsOf: today, savingsTarget: 1000,
+      timezone: 'Asia/Kolkata', riskTolerance: 'low', fixedExpenses: [],
+    }).expect(200);
+    const goal = (await agent.post('/api/v1/savings/goals').send({ name: 'Small savings', targetAmount: 500 }).expect(201)).body.data;
+    await agent.put('/api/v1/savings/rules').send({
+      roundUpEnabled: true, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3,
+      dailySavingsLimit: 100, automationGoalId: goal.id, lowSpendReward: 20,
+    }).expect(200);
+    const csv = Buffer.from(`Date,Description,Amount,Type\n${today},Coffee,23.50,expense\n`);
+    const imported = await agent.post('/api/v1/transactions/import')
+      .attach('file', csv, { filename: 'today.csv', contentType: 'text/csv' })
+      .expect(201);
+    expect(imported.body.data).toMatchObject({ imported: 1, automaticRoundUps: { allocated: 1, skipped: 0 } });
+    const transaction = await Transaction.findOne({ userId, source: 'csv' }).lean();
+    expect(await SavingsEntry.countDocuments({ userId, triggerTransactionId: transaction._id, source: 'round_up' })).toBe(1);
   });
 
   test('requires a CSV file and rejects unsupported upload sizes or extensions', async () => {

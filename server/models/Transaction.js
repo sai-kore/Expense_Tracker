@@ -6,6 +6,7 @@ const transactionSchema = new mongoose.Schema({
   amountPaise: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
   type: { type: String, required: true, enum: ['income', 'expense'] },
   category: { type: String, required: true, trim: true, minlength: 1, maxlength: 40 },
+  spendingIntent: { type: String, enum: ['planned', 'impulse'] },
   date: { type: Date, required: true },
   notes: { type: String, default: '', maxlength: 500 },
   source: { type: String, enum: ['manual', 'csv'], default: 'manual', required: true },

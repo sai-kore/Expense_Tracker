@@ -11,7 +11,9 @@ const SavingsGoal = require('../../models/SavingsGoal');
 const SavingsRule = require('../../models/SavingsRule');
 const SavingsEntry = require('../../models/SavingsEntry');
 const InvestmentSimulation = require('../../models/InvestmentSimulation');
+const InvestmentHolding = require('../../models/InvestmentHolding');
 const Alert = require('../../models/Alert');
+const BillOccurrence = require('../../models/BillOccurrence');
 
 const uri = process.env.MONGODB_TEST_URI || 'mongodb://127.0.0.1:27017/expensetracker_stage56_test';
 const databaseName = decodeURIComponent(new URL(uri).pathname.replace(/^\//, '').split('?')[0]);
@@ -28,7 +30,7 @@ const env = {
   TRUST_PROXY: false,
 };
 const app = createApp({ env });
-const models = [User, Profile, Transaction, ImportBatch, Budget, SavingsGoal, SavingsRule, SavingsEntry, InvestmentSimulation, Alert];
+const models = [User, Profile, Transaction, ImportBatch, Budget, SavingsGoal, SavingsRule, SavingsEntry, InvestmentSimulation, InvestmentHolding, Alert, BillOccurrence];
 
 async function connectTestDatabase() {
   if (mongoose.connection.readyState !== 1) {
