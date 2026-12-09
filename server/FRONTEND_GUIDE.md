@@ -96,7 +96,7 @@ Use an account-loading state while checking `/auth/me`. On logout, call `POST /a
 
 ## 6. Current backend boundaries
 
-- Manual entries require a category, with an optional merchant-keyword suggestion that users can correct. CSV preview uses the same suggestions; this is not a trained category model.
+- Manual entries require a category, with a merchant-hint and Naive Bayes suggestion trained on synthetic examples. CSV preview uses the same suggestions; require user review because this model has not been validated on real spending data.
 - An optional loopback FastAPI/scikit-learn service serves experimental anomaly and current-month discretionary-spend forecasts. It uses reproducible synthetic training data, falls back to Node rules/formulas when unavailable or history is short, and has no real-user validation.
 - Anomaly detection flags unusual spending; it does not infer impulse intent or fraud. Planned/impulse labels are self-reported by users.
 - Investment values are fixed educational assumptions; manually entered holdings support an exposure warning only. There are no live rates, broker connections, SIP orders, or actual investment execution.

@@ -158,7 +158,7 @@ These rules keep planned values, actual cash, and simulations separate:
 
 ### Partial or not included
 
-- Category suggestions use merchant keywords and require user review; they are not learned or personalized.
+- Category suggestions use merchant hints plus a Naive Bayes classifier trained on synthetic examples; users review suggestions, and the classifier has not been validated on real spending data.
 - The optional Python/scikit-learn service is experimental and trained on synthetic data. It falls back to Node rules/formulas when unavailable or when history is too short.
 - Impulse labels are self-reported. Unusual-spend rules/models provide separate review prompts and do not establish intent or fraud.
 - Savings rules are invoked through API requests; there is no scheduled background job that autonomously transfers money.

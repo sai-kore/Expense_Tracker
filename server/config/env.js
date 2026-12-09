@@ -5,7 +5,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/expensetracker'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must contain at least 32 characters').refine((value) => !/(replace[-_ ]with|change[-_ ]me|your[-_ ]|placeholder|example[-_ ]secret)/i.test(value), 'JWT_SECRET must not be a placeholder value'),
-  FRONTEND_ORIGINS: z.string().default('http://localhost:5173'),
+  FRONTEND_ORIGINS: z.string().default('http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174'),
   COOKIE_NAME: z.string().min(1).default('smartfin_token'),
   COOKIE_DOMAIN: z.string().optional().default(''),
   COOKIE_SAME_SITE: z.enum(['lax', 'none']).default('lax'),
