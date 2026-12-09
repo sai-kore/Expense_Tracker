@@ -2,7 +2,7 @@
 
 **Contract version:** 1.0 · **Base path:** `/api/v1` · **Currency:** INR · **Content type:** JSON except CSV upload.
 
-This contract defines **53 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
+This contract defines **55 operations**. All money sent to or returned by the API is a JSON number of rupees with at most two decimal places; persistence and arithmetic use integer paise. Dates are ISO 8601. Examples use illustrative IDs and values.
 
 ## Contract rules
 
@@ -39,11 +39,11 @@ The authenticated user's ID comes only from verified auth middleware. Every read
 
 - `Profile.monthlyAllowance`, `monthlyStipend`, `monthlyOtherIncome` and fixed-expense plans are **planned/expected** values. They are not cash and are never added to actual balance until an `income` transaction is recorded.
 - `openingBalance` is actual cash at `openingBalanceAsOf`. Actual cash at a requested date is `openingBalance + posted income transactions - posted expense transactions` on/after that date. Virtual savings allocations do **not** move or subtract cash: they are earmarks of that cash.
-- `reservedSavings` is the positive net virtual ledger balance; `availableCash = max(0, actualCash - reservedSavings)`. Do not subtract reservations twice. `availableToSpend = max(0, actualCash - reservedSavings - upcoming essential expenses due in the selected horizon)`. A forecast is a projection, never a posted transaction.
+- `reservedSavings` is the positive net virtual ledger balance; `availableCash = max(0, actualCash - reservedSavings)`. Do not subtract reservations twice. `availableToSpend = max(0, actualCash - reservedSavings - all unpaid planned bills due in the selected horizon)`; essential bills are reported separately. A forecast is a projection, never a posted transaction.
 - Planned income may be included in forecast only as explicitly labeled `expectedRemainingIncome`; do not include it in actual cash or monthly actual income.
 - Investment simulations are educational projections only. They do not create holdings, debit cash, reserve savings, execute orders, or represent real investment performance. Manually entered holding values are separate and used only for exposure guidance.
 
-## Endpoint index (53 operations)
+## Endpoint index (55 operations)
 
 | # | Method | Path | Auth | Purpose |
 |---:|---|---|---|---|
@@ -134,11 +134,11 @@ All money ≥0, ≤2 decimal places; dueDay 1–31; risk tolerance `low|moderate
 
 ## Transactions and CSV (6)
 
-Transaction request shape: `{description,amount,type,category,date,notes?,source?}`. `type` is `income|expense`; amount >0; category is a trimmed 1–40-character label (standard categories may be used; custom labels are allowed); description 1–160 chars; notes ≤500; date ISO date/instant not more than 5 years in the future. `source` is `manual|csv` and is server-set for imports.
+Transaction request shape: `{description,amount,type,category?,date,notes?,source?}`. `type` is `income|expense`; amount >0; category is optional; when supplied it is a trimmed 1–40-character label, otherwise the description classifier supplies a category at confidence ≥0.5 or falls back to `other`; description 1–160 chars; notes ≤500; date ISO date/instant not more than 5 years in the future. `source` is `manual|csv` and is server-set for imports.
 
 ### 7. `POST /transactions` — Required
 
-Body: `{ "description":"Canteen lunch", "amount":120.50, "type":"expense", "category":"food", "date":"2026-12-06", "notes":"" }`. Creates an actual posted ledger transaction. Response `201` with transaction `{id,description,amount,type,category,date,source,createdAt}`. Income is actual only after this operation succeeds.
+Body: `{ "description":"Canteen lunch", "amount":120.50, "type":"expense", "category":"food", "date":"2026-12-06", "notes":"" }`. Creates an actual posted ledger transaction. Response `201` with transaction `{id,description,amount,type,category,categorySource,date,source,createdAt}`; `categorySource` is `user` or `auto`. Income is actual only after this operation succeeds.
 
 ### 8. `GET /transactions` — Required
 
@@ -158,7 +158,7 @@ No body. Deletes an owned transaction. If ledger allocations were triggered by i
 
 ### 12. `POST /transactions/import` — Required
 
-Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as a JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD-MM-YYYY`, or `MM-DD-YYYY`. ISO timestamp dates are also accepted. The importer requires one amount column and one type/direction column; separate Debit/Credit columns and two-digit-year or month-name dates need preprocessing. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. An exact retry of the same file bytes with the same resolved mapping and date format returns stored row outcomes without posting again. Identical-looking rows at different row positions remain separate transactions. Response example: `{ "success":true,"data":{"imported":42,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Import and transaction records are user-scoped; the file is not retained after processing.
+Multipart fields: `file` (CSV, max 5 MB and 10,000 data rows); optional `mapping` as a JSON string with column names for `date,description,amount,type,category`; optional `dateFormat` from `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD-MM-YYYY`, or `MM-DD-YYYY`. ISO timestamp dates are also accepted. The importer requires one amount column and one type/direction column; separate Debit/Credit columns and two-digit-year or month-name dates need preprocessing. Header auto-detection is allowed, but ambiguous mappings return `422`. Dates and amounts validate per row; invalid rows are skipped and reported. An exact retry of the same file bytes with the same resolved mapping and date format returns stored row outcomes without posting again. Identical-looking rows at different row positions remain separate transactions. Response example: `{ "success":true,"data":{"imported":42,"autoCategorised":10,"duplicates":3,"failed":2,"errors":[{"row":8,"field":"date","message":"Invalid date"}]}}`. Missing row categories are classified with the create fallback. Overrides and non-empty CSV category values are marked user-supplied. Import and transaction records are user-scoped; the file is not retained after processing.
 
 ## Budgets (4)
 
@@ -198,7 +198,7 @@ Query: `from=YYYY-MM` and `to=YYYY-MM` (inclusive, max 24 months), optional `met
 
 ### 20. `GET /analytics/forecast` — Required
 
-Query `month`; only current or future month. Returns `{month,asOf,currentActualCash,expectedRemainingIncome,predictedRemainingExpenses,predictedMonthEndCash,shortageRisk,method,assumptions,dataQuality}`. Historical spending estimates form the baseline; upcoming essential fixed expenses are included as a minimum when they exceed that estimate, avoiding additive double-counting when history already contains similar bills. Assumptions identify the method, history window, and horizon. Planned income appears only as expected remaining income. `shortageRisk` is `low|moderate|high|insufficient_data`. A forecast never alters cash.
+Query `month`; only current or future month. Returns `{month,asOf,currentActualCash,expectedRemainingIncome,predictedRemainingExpenses,predictedMonthEndCash,shortageRisk,method,assumptions,dataQuality}`. Historical spending estimates form the baseline; all unpaid planned fixed bills are included as a minimum when they exceed that estimate, avoiding additive double-counting when history already contains similar bills. Assumptions identify the method, history window, and horizon. Planned income appears only as expected remaining income. `shortageRisk` is `low|moderate|high|insufficient_data`. A forecast never alters cash.
 
 ### 21. `GET /analytics/anomalies` — Required
 
@@ -210,7 +210,7 @@ Query: `from`/`to` date range (default today through 30 days; max 90 days), opti
 
 ## Virtual micro-savings (10)
 
-Savings entries are an append-only virtual earmark ledger. `allocation` increases reserved savings; `release` decreases it. Amounts are positive per entry, and net reserved savings cannot be negative. They do not move cash. Goal progress is the sum of net entries linked to the goal; deleting a goal with nonzero net balance returns `409 GOAL_HAS_BALANCE` until the user releases or reassigns it. Rules configure virtual suggestions/allocations, not bank transfers. Manual allocations are initiated explicitly by the client. Round-up allocation amounts must equal the difference from the linked expense to the next configured step; a transaction can receive at most one round-up. Automated allocations from round-ups, low-spend streaks, and surplus recommendations share the configured daily savings limit. Low-spend rewards are accepted only when the preceding `streakDays` complete local days each spent at most 50% of the average daily expense in the 30 days before that streak, with at least seven expense records in that baseline. This is a transparent project heuristic, not a model.
+Savings entries are an append-only virtual earmark ledger. `allocation` increases reserved savings; `release` decreases it. Amounts are positive per entry, and net reserved savings cannot be negative. They do not move cash. Goal progress is the sum of net entries linked to the goal; deleting a goal with nonzero net balance returns `409 GOAL_HAS_BALANCE` until the user releases or reassigns it. Rules configure virtual suggestions/allocations, not bank transfers. Manual allocations are initiated explicitly by the client. Round-up allocation amounts must equal the difference from the linked expense to the next configured step; expenses dated today through seven days earlier are eligible, and a transaction can receive at most one round-up. Recent CSV rows are processed too. Automated allocations from round-ups, low-spend streaks, and surplus recommendations share the configured daily savings limit. Low-spend rewards are accepted only when the preceding `streakDays` complete local days each spent at most 50% of the average daily expense in the 30 days before that streak, with at least seven expense records in that baseline. This is a transparent project heuristic, not a model.
 
 ### 23. `GET /savings` — Required
 
@@ -286,7 +286,7 @@ Query optional `month=YYYY-MM` (defaults to the user's current local month). Ret
 
 ### 40. `GET /risk/liquidity` — Required
 
-Query optional `proposedMonthlyInvestment` rupees ≥0 and `horizonDays` 1–90 (default 30). Returns `{asOf,horizonDays,actualCash,reservedSavings,upcomingEssentialExpenses,availableToSpend,emergencyTarget,proposedMonthlyInvestment,affordable,runwayDays,averageDailySpend,reasons,dataQuality}`. `availableToSpend=max(0,actualCash-reservedSavings-upcomingEssentialExpenses)`. `emergencyTarget` is the planned essential amount inside the selected horizon. `runwayDays` is available cash after savings reservations divided by the recent average daily expense when sufficient transaction history and an opening balance exist. With no proposal, `affordable:null`; with no known actual cash, cash-dependent values are `null`. Profile income plans never increase actual cash. This is an informational guardrail.
+Query optional `proposedMonthlyInvestment` rupees ≥0 and `horizonDays` 1–90 (default 30). Returns `{asOf,horizonDays,actualCash,reservedSavings,upcomingPlannedBills,upcomingEssentialExpenses,availableToSpend,essentialsToKeepLiquid,maxSafeMonthlyInvestment,proposedMonthlyInvestment,affordable,recommendation,runwayDays,averageDailySpend,reasons,dataQuality}`. `availableToSpend=max(0,actualCash-reservedSavings-upcomingPlannedBills)`; `upcomingEssentialExpenses` is the essential subset. `recommendation` is `proceed|reduce|defer` and `maxSafeMonthlyInvestment` retains an additional essential-expense buffer. `runwayDays` is available cash after savings reservations divided by the recent average daily expense when sufficient transaction history and an opening balance exist. With no proposal, `affordable:null`; with no known actual cash, cash-dependent values are `null`. Profile income plans never increase actual cash. This is an informational guardrail.
 
 ### 41. `GET /alerts` — Required
 
@@ -304,7 +304,7 @@ No body; soft-dismisses an owned alert, returns `{ "success":true,"data":{"delet
 
 ### 44. `POST /what-if` — Required
 
-Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount is positive rupees per month; `durationMonths` is 1–12 (default 1); `allowance_delay` may include `delayDays` 1–90 (default 30). For allowance delay, actual cash and current available-to-spend remain unchanged because unreceived planned income was never counted as cash; predicted month-end cash decreases only if the delay crosses month-end. Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend,upcomingEssentialExpenses},scenario:{type,amount,durationMonths,delayDays?},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning,estimatedRunwayDays},emergencyActions,recommendations,assumptions}`. Emergency actions include essential expenses to protect, whether suggested contributions should pause, optional fixed expenses to review, and estimated days remaining. Extra expense and income reduction model a recurring monthly shock over the duration; allowance delay models one postponed allowance; savings increase models virtual earmarking, not a cash outflow. Only the current-month occurrence adjusts predicted current month-end cash. Unknown actual cash remains `null`. Does not persist a transaction, savings entry, investment, or alert.
+Non-mutating. Body `{ "scenario":"extra_expense", "amount":1000, "durationMonths":1 }`. Scenarios: `extra_expense|income_reduction|allowance_delay|savings_increase`; amount is positive rupees per month; `durationMonths` is 1–12 (default 1); `allowance_delay` may include `delayDays` 1–90 (default 30). For allowance delay, actual cash and current available-to-spend remain unchanged because unreceived planned income was never counted as cash; predicted month-end cash decreases only if the delay crosses month-end. Returns `{baseline:{actualCash,predictedMonthEndCash,availableToSpend,upcomingEssentialExpenses,upcomingPlannedBills},scenario:{type,amount,durationMonths,delayDays?},projected:{actualCashEquivalent,predictedMonthEndCash,availableToSpend,goalImpact,liquidityWarning,estimatedRunwayDays},emergencyActions,recommendations,assumptions}`. Emergency actions include essential expenses to protect, whether suggested contributions should pause, optional fixed expenses to review, and estimated days remaining. Extra expense and income reduction model a recurring monthly shock over the duration; allowance delay models one postponed allowance; savings increase models virtual earmarking, not a cash outflow. Only the current-month occurrence adjusts predicted current month-end cash. Unknown actual cash remains `null`. Does not persist a transaction, savings entry, investment, or alert.
 
 Emergency mode is a **client-visible state derived from liquidity risk**, not a separate financial ledger or permanent server switch in this 53-operation v1 contract. The UI can enter or exit the reminder locally; `POST /what-if` with `allowance_delay` or `extra_expense` previews emergency actions. Recommendations may include pausing future virtual allocations and prioritizing essentials. They never delete savings, pause an actual investment, or move money.
 
@@ -360,3 +360,11 @@ Accepts a non-empty subset of the holding creation fields to update a user's rec
 ### 53. `DELETE /investment-holdings/:id` — Required
 
 Deletes the selected user's holding record only. No sale or redemption is placed.
+
+### 54. `GET /analytics/impulse` — Required
+
+Query optional `month=YYYY-MM`. Returns `{month,items,total,discretionarySpend,discretionarySharePercent,evaluation,method,syntheticModelNotice}`. Each flagged item includes `transactionId,description,amount,category,date,triggers[],impulseScore,spendingIntent`. Rule triggers include category bursts, amount ≥2.5× category average, a previously exhausted category budget, three delivery/quick-commerce orders in one week, weekend/late-night creation time, and an optional Isolation Forest signal. `evaluation.precision` compares flagged transactions carrying a user-entered planned/impulse label; it is `null` until any flagged rows are labeled. This is a review signal, not proof of intent.
+
+### 55. `POST /investment-simulations/compare` — Required
+
+Body `{"monthlyAmount":500,"durationMonths":12,"contributionTiming":"end"}`. Returns nine `projections`: three options × conservative/moderate/optimistic scenarios. Each includes the selected projection plus `worstCaseValue`, `worstCaseGain`, a plain-language formula explanation, SIP option label and volatility exposure. The top-level response includes `recommendation`, `maxSafeMonthlyInvestment`, and `exposureByOption`. It creates no saved simulation, holding, transaction or investment order.

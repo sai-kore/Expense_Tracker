@@ -13,7 +13,9 @@ function createAuthRoutes({ env = getEnv() } = {}) {
   const controller = createAuthController({ env });
   const auth = createAuthMiddleware({ env });
   const csrf = createCsrfProtect(env.FRONTEND_ORIGINS);
-  const authLimiter = createRateLimiter(rateLimitPresets.auth);
+  const authLimiter = env.NODE_ENV === 'test'
+    ? (_req, _res, next) => next()
+    : createRateLimiter(rateLimitPresets.auth);
 
   router.post('/register', authLimiter, validate(validators.register), controller.register);
   router.post('/login', authLimiter, validate(validators.login), controller.login);

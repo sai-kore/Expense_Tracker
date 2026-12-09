@@ -86,6 +86,16 @@ describe('investment catalog and educational simulation API', () => {
     expect(response.body.data.liquidityWarning).toBeUndefined();
   });
 
+  test('compares all nine option/scenario projections with conservative values and guardrails', async () => {
+    const { agent } = await authenticatedAgent({ profile: false });
+    const response = await agent.post('/api/v1/investment-simulations/compare')
+      .send({ monthlyAmount: 500, durationMonths: 12, contributionTiming: 'end' }).expect(200);
+    expect(response.body.data.projections).toHaveLength(9);
+    expect(response.body.data.projections.every((projection) => projection.worstCaseValue <= projection.estimatedValue || projection.scenario === 'conservative')).toBe(true);
+    expect(response.body.data.projections.every((projection) => projection.optionLabel.endsWith('SIP'))).toBe(true);
+    expect(response.body.data.recommendation).toBe('defer');
+  });
+
   test('rejects unsupported options, client return overrides, invalid terms, and malformed list filters', async () => {
     const { agent } = await authenticatedAgent({ profile: false });
     await simulate(agent, { optionId: 'crypto' }).expect(422);

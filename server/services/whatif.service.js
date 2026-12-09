@@ -104,6 +104,7 @@ async function runWhatIf(userId, body) {
       actualCash: liquidity.actualCash,
       predictedMonthEndCash: forecast.predictedMonthEndCash,
       availableToSpend: liquidity.availableToSpend,
+      upcomingPlannedBills: liquidity.upcomingPlannedBills,
       upcomingEssentialExpenses: liquidity.upcomingEssentialExpenses,
     },
     scenario: {

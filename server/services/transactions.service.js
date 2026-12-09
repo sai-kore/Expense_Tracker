@@ -5,6 +5,7 @@ const { rupeesToPaise, paiseToRupees } = require('../utils/money');
 const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone } = require('../utils/date');
 const { paginationMeta } = require('../utils/pagination');
 const { HttpError } = require('../utils/errors');
+const { suggestCategory } = require('./categoryClassifier.service');
 
 async function getTimezone(userId) {
   const profile = await Profile.findOne({ userId }).select('timezone').lean();
@@ -23,7 +24,7 @@ function transactionDto(doc) {
   return {
     id: String(item._id), description: item.description, amount: paiseToRupees(item.amountPaise),
     type: item.type, category: item.category, date: new Date(item.date).toISOString(),
-    source: item.source, createdAt: new Date(item.createdAt).toISOString(),
+    source: item.source, categorySource: item.categorySource || 'user', createdAt: new Date(item.createdAt).toISOString(),
     ...(item.spendingIntent ? { spendingIntent: item.spendingIntent } : {}),
     ...(item.notes ? { notes: item.notes } : {}),
   };
@@ -31,12 +32,15 @@ function transactionDto(doc) {
 
 async function createTransaction(userId, body) {
   const timezone = await getTimezone(userId);
+  const suggestion = body.category ? null : suggestCategory(body.description);
+  const category = body.category || (suggestion?.confidence >= 0.5 ? suggestion.category : null) || 'other';
   const doc = await Transaction.create({
     userId,
     description: body.description,
     amountPaise: rupeesToPaise(body.amount),
     type: body.type,
-    category: body.category,
+    category,
+    categorySource: body.category ? 'user' : 'auto',
     ...(body.spendingIntent ? { spendingIntent: body.spendingIntent } : {}),
     date: eventDate(body.date, timezone),
     notes: body.notes || '',
@@ -95,7 +99,7 @@ async function updateTransaction(userId, id, body) {
   if (body.description !== undefined) doc.description = body.description;
   if (body.amount !== undefined) doc.amountPaise = rupeesToPaise(body.amount);
   if (body.type !== undefined) doc.type = body.type;
-  if (body.category !== undefined) doc.category = body.category;
+  if (body.category !== undefined) { doc.category = body.category; doc.categorySource = 'user'; }
   if (body.spendingIntent !== undefined) doc.spendingIntent = body.spendingIntent || undefined;
   if (body.notes !== undefined) doc.notes = body.notes;
   if (body.date !== undefined) doc.date = eventDate(body.date, await getTimezone(userId));

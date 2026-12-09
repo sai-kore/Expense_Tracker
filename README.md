@@ -1,134 +1,74 @@
-# ExpenseTracker — SmartFin Student Finance API
+# Smart FinTech — Student Expense & Micro-Investment Support
 
-SmartFin is a student-focused finance backend for tracking expenses, planning budgets and savings, forecasting cash flow, and exploring educational micro-investment scenarios. This repository contains the **Node.js/Express backend**. It does not include a connected web frontend.
+This repository contains a React/Vite client, an Express 5/Mongoose API, and an optional Python FastAPI/scikit-learn service. It implements the six PS 8 objectives with rule-based financial decisions and two experimental ML components: spending anomaly detection and month-end discretionary-spend forecasting.
 
-## Current project status
+## What is implemented
 
-The `/api/v1` backend contract contains 44 authenticated or public operations across onboarding, transactions, budgets, analytics, savings, simulations, health, liquidity, alerts, and what-if scenarios. The route groups are implemented and covered by automated unit/integration tests. See [`API.md`](./API.md) for request/response details, [`DATABASE.md`](./DATABASE.md) for persistence rules, and [`FRONTEND_GUIDE.md`](./FRONTEND_GUIDE.md) for the frontend integration handoff.
+1. **Profile and budgets:** student income plan, opening cash, risk tolerance, fixed bills and category budgets.
+2. **Transactions:** manual entry, CSV preview/import, scored category suggestions and impulse signals. Category suggestions use merchant phrases plus a Naive Bayes tie-breaker trained on synthetic examples. The categorySource field records whether a user or automation supplied the label.
+3. **Cash flow:** actual balance, daily safe-to-spend, unpaid planned bills, runway and an optional Random Forest forecast. Short history or an unavailable Python service falls back to the Node formula.
+4. **Micro-savings:** virtual round-ups for recent expense dates, CSV rows and daily low-spend checks. Caps, goal limits, available cash and idempotency are checked; no bank transfer occurs.
+5. **Simulator:** nine monthly-contribution projections across three educational options and three assumed return scenarios. It never places an order or predicts returns with ML.
+6. **Guardrails:** rule-based liquidity recommendation and manually entered holding exposure. Investment values remain educational assumptions.
 
-The project uses transparent calculations and rules. It does **not** currently train or serve a Python/scikit-learn model, automatically infer transaction categories, or claim to detect impulse spending. Unusual-spending alerts are rule-based. Micro-savings and investment features are simulations; no money is transferred or invested.
+## Synthetic data and evaluation
 
-## Features
+The anomaly and forecast experiments use reproducible synthetic transactions. Their evaluation results are synthetic-only and do not establish real-user accuracy. See the ML evaluation and run instructions in ml/README.md. The category training phrases are also synthetic examples. Real consented transaction data is not required to run the project; collect it only with appropriate consent and privacy controls before making real-world model claims.
 
-- Student registration, cookie-based sessions, profile onboarding, income plans, fixed expenses, budgets, and savings goals.
-- Manual transactions, CSV statement import with validation and duplicate detection, searchable transaction history, budget totals, category breakdowns, and monthly trends.
-- Cash-flow forecasting, safe-to-spend estimates, upcoming essential expenses, rule-based unusual-spend signals, liquidity/runway checks, and a heuristic financial-health score.
-- Virtual savings goals and allocations, configurable round-up and low-spend rules, and a savings ledger. Allocation requests are explicit and never debit a bank account.
-- Educational projections for index-fund, liquid-fund, and digital-gold scenarios using server-defined return assumptions and beginning/end contribution timing.
-- Derived alerts and non-mutating what-if scenarios for extra expenses, reduced income, allowance delays, and increased savings.
+## Start Node, Python and MongoDB
 
-### Known product boundaries
+Requires Docker Compose. From this repository root:
 
-- The public savings release operation appends a positive release to the virtual ledger and updates available cash; it does not move money through a bank.
-- Round-up and low-spend allocations are initiated by the client through the savings API; they do not trigger a bank transfer.
-- Investment returns are illustrative assumptions, not live product data, guarantees, personalized recommendations, or actual holdings.
-- Alerts are refreshed from current analytics when `GET /alerts` is called. Financial health, anomaly, savings, and liquidity scores/signals are project heuristics, not validated financial standards.
-- A frontend, deployment configuration, and trained ML model are not included in this server folder.
+~~~bash
+docker compose up --build
+~~~
 
-## Technology
+The API is at http://localhost:5000/api/v1; FastAPI is at http://localhost:8001. MongoDB data is kept in the expense-mongo volume. The API and ML containers share a network namespace so the API can keep its loopback-only ML-service policy.
 
-- Node.js, Express 5, MongoDB, and Mongoose
-- Zod request validation
-- JWT in an HTTP-only cookie, bcrypt password hashing, CORS and request-origin checks
-- `csv-parser` and `multer` for bounded CSV imports
-- Jest and Supertest for tests
+In another terminal, optionally seed a local demo account with 90 days of deterministic transactions:
 
-## API endpoint groups
+~~~bash
+docker compose exec api node ml/data/seed_demo.js
+~~~
 
-Base URL: `http://localhost:5000/api/v1`.
+Credentials: demo.student@smartfintech.dev / student123. This script replaces transactions and monthly bill occurrences only for that demo account. Do not use these credentials in a public deployment.
 
-| Group | Operations |
-|---|---:|
-| Auth | 4 |
-| Profile | 2 |
-| Transactions and CSV import | 6 |
-| Budgets | 4 |
-| Analytics and upcoming expenses | 6 |
-| Savings | 11 |
-| Investment options and simulations | 5 |
-| Financial health | 1 |
-| Liquidity risk | 1 |
-| Alerts | 3 |
-| What-if | 1 |
-| **Total** | **44** |
+Run the React client separately:
 
-All paths, schemas, validation rules, response shapes, and errors are documented in [`API.md`](./API.md).
-
-## Run locally
-
-Prerequisites: Node.js, npm, and a MongoDB instance (local or hosted).
-
-From the cloned repository root, enter the backend directory first (skip `cd server` if the backend folder itself is the repository root):
-
-```bash
-cd server
+~~~bash
+cd client
 npm ci
-cp .env.example .env
-```
-
-Edit `.env` and set a MongoDB URI, a random `JWT_SECRET` of at least 32 characters, and the frontend origin(s). For a local MongoDB and frontend on port 5173, the example environment values are suitable after replacing the JWT secret.
-
-Start the API:
-
-```bash
 npm run dev
-```
+~~~
 
-The API listens on port `5000` by default. Check it with:
+It connects to http://localhost:5000/api/v1 by default. The client header labels its separate browser-only sample workspace as **Sample data**; that mode does not connect to the seeded API account. Sign in with the seed credentials to inspect persisted demo data.
 
-```bash
-curl -i http://localhost:5000/healthz
-```
+## Local development without Docker
 
-The frontend must send requests with credentials enabled so the browser includes the session cookie. Its exact origin must appear in `FRONTEND_ORIGINS`. Use `COOKIE_SAME_SITE=lax` for same-site hosting or `none` over HTTPS for cross-site hosting; browser third-party-cookie policy can still block cross-site cookies. The frontend must never store or send the JWT itself.
+1. Start MongoDB locally.
+2. Copy server/.env.example to server/.env, set a random JWT_SECRET of at least 32 characters, and keep ML_SERVICE_URL=http://127.0.0.1:8001.
+3. Run cd server, npm ci, then npm run dev.
+4. In another terminal, install ml/requirements.txt and run the FastAPI command in ml/README.md.
+5. Start the client with cd client, npm ci, then npm run dev.
 
-```js
-fetch('http://localhost:5000/api/v1/auth/me', {
-  credentials: 'include',
-});
-```
+## Tests
 
-For unsafe browser requests, send a same-site `Origin` or `Referer` that matches the configured allowlist. See `config/cors.js` and `middleware/csrfProtect.js`.
+The backend integration suite requires a MongoDB database whose name ends in _test. It deletes test collections. Never point MONGODB_TEST_URI at development or production data.
 
-## Latest verification
+~~~bash
+cd server
+MONGODB_TEST_URI=mongodb://127.0.0.1:27017/expensetracker_test npm test
+cd ..
+python3 -m unittest discover -s ml/tests -v
+~~~
 
-Last verified on 2026-12-07: **13 Jest suites passed, 47 tests passed** using the isolated MongoDB test container. Run the full test command below after pulling later changes.
+Category regression tests include a 40-description set and the Hostel mess fee / Swiggy Instamart groceries cases. The Postman collection is in postman/SmartFin.postman_collection.json.
 
-## Run the full test suite
+## API and frontend documentation
 
-Tests use a separate MongoDB database whose name **must end in `_test`**. The test helpers clear their collections between tests; never point `MONGODB_TEST_URI` at development or production data.
+- API contract: server/API.md
+- Frontend integration guide: server/FRONTEND_GUIDE.md
+- Backend architecture and commands: server/README.md
+- ML feature, training, evaluation and service details: ml/README.md
 
-Create a temporary local test database container (or start the existing one if you already created it):
-
-```bash
-docker start expensetracker-test-db || docker run -d --name expensetracker-test-db -p 27017:27017 mongo:8 --bind_ip_all
-```
-
-Run every unit and integration test:
-
-```bash
-MONGODB_TEST_URI='mongodb://127.0.0.1:27017/expensetracker_test' npm test
-```
-
-Stop the container after testing:
-
-```bash
-docker stop expensetracker-test-db
-```
-
-## Data and safety rules
-
-- API money values are rupees with at most two decimal places; stored arithmetic uses integer paise.
-- Planned income is not actual cash until recorded as an income transaction. Actual cash derives from opening balance plus posted income minus posted expenses.
-- Virtual savings allocations reserve cash for planning but do not change actual cash or create transactions.
-- Investment and what-if records are educational projections only. They do not create orders, holdings, actual transactions, or savings ledger entries.
-- User-owned resources are scoped by the authenticated account. Cross-user resource IDs return `404`.
-
-## Project documentation
-
-- [`API.md`](./API.md): complete `/api/v1` contract
-- [`DATABASE.md`](./DATABASE.md): models, indexes, and derived-value rules
-- [`FileStructure.md`](./FileStructure.md): server layout
-- [`FRONTEND_GUIDE.md`](./FRONTEND_GUIDE.md): frontend workflows, API integration rules, and known product boundaries
-
-For cross-site frontend/API hosting, set `COOKIE_SAME_SITE=none` and use HTTPS. Same-site deployments should keep `COOKIE_SAME_SITE=lax`. Browser third-party-cookie restrictions may still affect cross-site sessions.
+All currency inputs and outputs are rupees; MongoDB stores integer paise. Allowance is planned income until an income transaction is recorded. Forecasts and impulse signals are advisory, not guarantees or personal financial advice.

@@ -31,6 +31,18 @@ describe('transactions and CSV import API', () => {
     expect(changed.body.data.spendingIntent).toBe('planned');
   });
 
+  test('auto-categorises a missing create category and marks manual labels as user supplied', async () => {
+    const { agent } = await authenticatedAgent();
+    const automatic = await agent.post('/api/v1/transactions').send({
+      description: 'Zomato dinner', amount: 240, type: 'expense', date: currentMonth() + '-05',
+    }).expect(201);
+    expect(automatic.body.data).toMatchObject({ category: 'food', categorySource: 'auto' });
+    const manual = await agent.post('/api/v1/transactions').send({
+      description: 'Zomato grocery order', amount: 240, type: 'expense', category: 'groceries', date: currentMonth() + '-06',
+    }).expect(201);
+    expect(manual.body.data).toMatchObject({ category: 'groceries', categorySource: 'user' });
+  });
+
   test('creates, filters, reads, updates, and deletes owned transactions; budget uses actual expenses', async () => {
     const { agent } = await authenticatedAgent();
     const month = currentMonth();
@@ -96,6 +108,7 @@ describe('transactions and CSV import API', () => {
       .attach('file', csv, { filename: 'same-payments.csv', contentType: 'text/csv' })
       .expect(201);
     expect(first.body.data).toMatchObject({ imported: 2, duplicates: 0, failed: 0 });
+    expect(first.body.data.autoCategorised).toBe(2);
     expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(2);
 
     const retry = await agent.post('/api/v1/transactions/import')

@@ -10,6 +10,7 @@ const wrap = (fn, status = 200) => async (req, res, next) => {
 module.exports = {
   options: wrap(() => service.listOptions()),
   create: wrap((req) => service.createSimulation(req.user.id, req.body), 201),
+  compare: wrap((req) => service.compareOptions(req.user.id, req.body)),
   list: async (req, res, next) => {
     try {
       const result = await service.listSimulations(req.user.id, req.query);

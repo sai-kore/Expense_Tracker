@@ -21,6 +21,7 @@ function createAuthController({ env }) {
     login: async (req, res, next) => {
       try {
         const result = await authService.login(req.body, env.JWT_SECRET);
+        try { await require('../services/savings.service').runDailyLowSpendCheck(result.user.id); } catch (_error) { /* Login should remain available if savings automation is unavailable. */ }
         res.cookie(env.COOKIE_NAME, result.token, cookieOptions(env));
         delete result.token;
         return sendSuccess(res, result);

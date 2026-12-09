@@ -14,6 +14,7 @@ const importBatchSchema = new mongoose.Schema({
   status: { type: String, enum: ['processing', 'completed', 'partial', 'failed'], default: 'processing', required: true },
   rowCount: { type: Number, default: 0, min: 0, max: 10000, validate: Number.isSafeInteger },
   importedCount: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
+  autoCategorisedCount: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
   duplicateCount: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
   failedCount: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
   rowErrors: { type: [rowErrorSchema], default: [], validate: (items) => items.length <= 500 },

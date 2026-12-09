@@ -99,9 +99,12 @@ async function buildForecast(userId, month) {
   const horizonStart = today > targetLastDate ? targetLastDate : today;
   const horizonDays = Math.max(0, expensesService.daysBetweenInclusive(horizonStart, targetLastDate));
   const historicalExpenseEstimatePaise = Math.round(estimate.dailyPaise * horizonDays);
-  const essentialPaise = profile ? await expensesService.sumUpcomingEssential(profile, horizonStart, targetLastDate) : 0;
-  // History can already include recurring bills, so use planned essentials as a floor rather than adding them twice.
-  let predictedExpensesPaise = Math.max(historicalExpenseEstimatePaise, essentialPaise);
+  const [plannedBillsPaise, essentialPaise] = profile ? await Promise.all([
+    expensesService.sumUpcomingPlanned(profile, horizonStart, targetLastDate),
+    expensesService.sumUpcomingEssential(profile, horizonStart, targetLastDate),
+  ]) : [0, 0];
+  // History can already include recurring bills, so use all unpaid planned bills as a floor rather than double-counting.
+  let predictedExpensesPaise = Math.max(historicalExpenseEstimatePaise, plannedBillsPaise);
   let forecastMethod = estimate.method;
   let forecastSufficient = estimate.sufficient;
   let usedSyntheticModel = false;
@@ -123,7 +126,7 @@ async function buildForecast(userId, month) {
       // are added separately, so essential housing/bills are not learned as variable spend.
       const daysAfterSnapshot = Math.max(0, horizonDays - 1);
       const discretionaryPaise = Math.round(prediction.predicted_daily_discretionary_rupees * 100 * daysAfterSnapshot);
-      predictedExpensesPaise = discretionaryPaise + essentialPaise;
+      predictedExpensesPaise = discretionaryPaise + plannedBillsPaise;
       forecastMethod = 'random_forest_discretionary_spend';
       forecastSufficient = true;
       usedSyntheticModel = true;
@@ -137,16 +140,16 @@ async function buildForecast(userId, month) {
   let shortageRisk = 'insufficient_data';
   if (actualCashPaise !== null && forecastSufficient) {
     if (predictedCashPaise < 0) shortageRisk = 'high';
-    else if (predictedCashPaise < essentialPaise) shortageRisk = 'moderate';
+    else if (predictedCashPaise < plannedBillsPaise) shortageRisk = 'moderate';
     else shortageRisk = 'low';
   }
 
   const assumptions = [
     'Monthly allowance, stipend, and other income are estimates; only income transactions count as actual cash.',
     usedSyntheticModel
-      ? 'Remaining discretionary expenses use an experimental Random Forest trained and evaluated on synthetic data; upcoming essential fixed plans are added separately.'
+      ? 'Remaining discretionary expenses use an experimental Random Forest trained and evaluated on synthetic data; unpaid planned bills are added separately.'
       : `Remaining expenses use ${estimate.method} over ${estimate.historyWindow}.`,
-    `The expense estimate covers ${horizonDays} calendar days through ${targetLastDate}; upcoming essential fixed plans are included as a minimum where they exceed the historical estimate.`,
+    `The expense estimate covers ${horizonDays} calendar days through ${targetLastDate}; upcoming essential fixed plans are reported separately, while all unpaid planned bills are included as a minimum where they exceed the historical estimate.`,
     'This forecast is informational and does not post transactions.',
   ];
   return {
@@ -155,6 +158,8 @@ async function buildForecast(userId, month) {
     currentActualCash: actualCashPaise === null ? null : paiseToRupees(actualCashPaise),
     expectedRemainingIncome: paiseToRupees(expectedRemainingIncomePaise),
     predictedRemainingExpenses: paiseToRupees(predictedExpensesPaise),
+    upcomingPlannedBills: paiseToRupees(plannedBillsPaise),
+    upcomingEssentialExpenses: paiseToRupees(essentialPaise),
     predictedMonthEndCash: predictedCashPaise === null ? null : paiseToRupees(predictedCashPaise),
     shortageRisk,
     method: forecastMethod,

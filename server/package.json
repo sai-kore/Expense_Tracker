@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "seed:demo": "node ../ml/data/seed_demo.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

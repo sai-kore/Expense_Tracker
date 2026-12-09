@@ -2,21 +2,21 @@ const DISCLAIMER = 'Illustrative educational estimate only. Returns are assumpti
 
 const OPTIONS = Object.freeze([
   Object.freeze({
-    id: 'index_fund', label: 'Broad index fund',
+    id: 'index_fund', label: 'Broad index fund SIP',
     annualReturnScenarios: Object.freeze({ conservative: 4, moderate: 8, optimistic: 12 }),
     riskLevel: 'high',
     description: 'Illustrative diversified equity index exposure with market risk.',
     disclaimer: DISCLAIMER,
   }),
   Object.freeze({
-    id: 'liquid_fund', label: 'Liquid fund',
+    id: 'liquid_fund', label: 'Liquid fund SIP',
     annualReturnScenarios: Object.freeze({ conservative: 3, moderate: 5, optimistic: 7 }),
     riskLevel: 'low',
     description: 'Illustrative short-duration debt exposure; returns and principal are not guaranteed.',
     disclaimer: DISCLAIMER,
   }),
   Object.freeze({
-    id: 'digital_gold', label: 'Digital gold',
+    id: 'digital_gold', label: 'Digital gold SIP',
     annualReturnScenarios: Object.freeze({ conservative: -5, moderate: 5, optimistic: 15 }),
     riskLevel: 'high',
     description: 'Illustrative gold-price exposure with price, spread, and platform risks.',

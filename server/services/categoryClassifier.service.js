@@ -85,6 +85,72 @@ const TRAINING_EXAMPLES = [
 ['splitwise settle up friend transfer lent borrowed', 'other'],
 ['atm cash withdrawal bank charges atm fee', 'other'],
 ['gift donation charity temple contribution', 'other'],
+// Additional phrase-level examples keep the prototype corpus varied across categories.
+['idli vada poha paratha campus meal', 'food'],
+['noodles fried rice thali takeaway', 'food'],
+['food court sandwich wrap roll', 'food'],
+['shawarma plate kebab grilled chicken', 'food'],
+['juice corner lassi falooda', 'food'],
+['weekly groceries vegetables spinach tomato', 'groceries'],
+['grocery delivery milk curd eggs', 'groceries'],
+['supermarket household staples rice dal', 'groceries'],
+['fresh fruits apples bananas oranges', 'groceries'],
+['instamart household groceries detergent', 'groceries'],
+['metro card top up local commute', 'transport'],
+['auto ride campus station', 'transport'],
+['petrol scooter refuel', 'transport'],
+['bus ticket city pass', 'transport'],
+['train platform ticket', 'transport'],
+['hostel accommodation monthly fee', 'housing'],
+['pg room deposit', 'housing'],
+['shared apartment room rent', 'housing'],
+['dormitory bed charge', 'housing'],
+['hostel mess fee', 'housing'],
+['electricity meter payment', 'utilities'],
+['mobile data plan recharge', 'utilities'],
+['water supply charge', 'utilities'],
+['gas refill cylinder', 'utilities'],
+['broadband monthly bill', 'utilities'],
+['university semester tuition payment', 'education'],
+['textbook purchase academic', 'education'],
+['lab practical materials', 'education'],
+['campus printing photocopy', 'education'],
+['online certification course fee', 'education'],
+['pharmacy prescription medicines', 'health'],
+['doctor appointment consultation', 'health'],
+['blood test diagnostic lab', 'health'],
+['dental clinic cleaning', 'health'],
+['fever tablets medical shop', 'health'],
+['cinema weekend show tickets', 'entertainment'],
+['music gig event entry', 'entertainment'],
+['video game purchase', 'entertainment'],
+['bowling alley arcade', 'entertainment'],
+['comedy show ticket', 'entertainment'],
+['clothing store jeans purchase', 'shopping'],
+['online marketplace headphones', 'shopping'],
+['sports store running shoes', 'shopping'],
+['phone accessories charger', 'shopping'],
+['room decor shopping', 'shopping'],
+['hair salon haircut trim', 'personal care'],
+['laundry service wash fold', 'personal care'],
+['face cream skincare lotion', 'personal care'],
+['toothbrush toothpaste soap', 'personal care'],
+['barber beard grooming', 'personal care'],
+['music streaming monthly plan', 'subscriptions'],
+['video streaming annual renewal', 'subscriptions'],
+['cloud storage renewal fee', 'subscriptions'],
+['design app pro subscription', 'subscriptions'],
+['online fitness membership renewal', 'subscriptions'],
+['monthly student allowance received', 'income'],
+['college scholarship credit', 'income'],
+['intern salary deposit', 'income'],
+['freelance project payment received', 'income'],
+['returned purchase refund credit', 'income'],
+['friend shared expense settlement', 'other'],
+['charitable contribution payment', 'other'],
+['cash machine withdrawal', 'other'],
+['bank service fee', 'other'],
+['upi transfer to roommate', 'other'],
 ];
 
 // High-precision merchant and transaction terms handle short descriptions
@@ -156,6 +222,17 @@ const MERCHANT_HINTS = {
   ],
 };
 
+// Resolve known compound merchants before scoring individual words. For example,
+// Swiggy is usually food, but Swiggy Instamart is a grocery purchase.
+const COMPOUND_HINTS = [
+  ['swiggy instamart', 'groceries'], ['hostel mess', 'housing'],
+  ['hostel mess fee', 'housing'], ['quick commerce', 'groceries'],
+  ['food delivery', 'food'], ['mobile recharge', 'utilities'],
+  ['electricity bill', 'utilities'], ['college tuition', 'education'],
+  ['medical store', 'health'], ['movie ticket', 'entertainment'],
+  ['online shopping', 'shopping'], ['monthly rent', 'housing'],
+];
+
 
 function tokens(text) {
   return String(text || '').toLowerCase().match(/[a-z0-9]+/g) || [];
@@ -179,23 +256,8 @@ function train(examples) {
 
 const model = train(TRAINING_EXAMPLES);
 
-function suggestCategory(description) {
+function naiveBayes(description) {
   const words = tokens(description);
-  if (!words.length) return { category: null, confidence: 0, needsReview: true, reason: 'Add a transaction description to get a suggestion.' };
-  const matchedHint = Object.entries(MERCHANT_HINTS)
-  .find(([, hints]) => words.some((word) => hints.includes(word)));
-  if (matchedHint) {
-    const [category, hints] = matchedHint;
-    const matchedWord = words.find((word) => hints.includes(word));
-    return {
-      category,
-      confidence: 0.95,
-      needsReview: true,
-      model: 'merchant_hint_plus_naive_bayes',
-      trainingData: 'synthetic_student_examples',
-      reason: `Suggested ${category} because the description contains the recognized term "${matchedWord}". Please confirm or edit.`,
-    };
-  }
   const scored = [];
   for (const [category, stats] of model.categories) {
     let score = Math.log(stats.documents / model.documentCount);
@@ -208,9 +270,46 @@ function suggestCategory(description) {
   const maxScore = scored[0].score;
   const probabilities = scored.map(({ score }) => Math.exp(score - maxScore));
   const confidence = probabilities[0] / probabilities.reduce((sum, value) => sum + value, 0);
+  return { category: scored[0].category, confidence };
+}
+
+function suggestCategory(description) {
+  const normalized = String(description || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const words = tokens(description);
+  if (!words.length) return { category: null, confidence: 0, needsReview: true, reason: 'Add a transaction description to get a suggestion.' };
+  const compound = COMPOUND_HINTS.find(([phrase]) => ` ${normalized} `.includes(` ${phrase} `));
+  if (compound) {
+    const [phrase, category] = compound;
+    return { category, confidence: 0.9, needsReview: true, model: 'merchant_hint_scoring', trainingData: 'synthetic_student_examples', reason: `Suggested ${category} from the merchant phrase "${phrase}". Please confirm or edit.` };
+  }
+
+  // Count distinct matching hints per category instead of taking whichever
+  // category happened to appear first in the source file.
+  const hitCounts = new Map();
+  for (const [category, hints] of Object.entries(MERCHANT_HINTS)) {
+    const hits = new Set(hints.filter((hint) => words.includes(hint)));
+    if (hits.size) hitCounts.set(category, hits.size);
+  }
+  if (hitCounts.size) {
+    const maxHits = Math.max(...hitCounts.values());
+    const leaders = [...hitCounts].filter(([, hits]) => hits === maxHits).map(([category]) => category);
+    const bayes = naiveBayes(description);
+    const category = leaders.includes(bayes.category) ? bayes.category : leaders[0];
+    const matchedCategories = hitCounts.size;
+    const confidence = matchedCategories === 1 ? 0.9 : 0.6;
+    return {
+      category, confidence, needsReview: true, model: 'merchant_hint_scoring',
+      trainingData: 'synthetic_student_examples',
+      reason: matchedCategories === 1
+        ? `Suggested ${category} because the description matches category terms.`
+        : `Several categories matched. Suggested ${category} using category hit counts and Naive Bayes to break ties. Please confirm or edit.`,
+    };
+  }
+
+  const { category: predictedCategory, confidence } = naiveBayes(description);
   const accepted = confidence >= 0.38;
   return {
-    category: accepted ? scored[0].category : null,
+    category: accepted ? predictedCategory : null,
     confidence: Number(confidence.toFixed(3)),
     needsReview: true,
     model: 'multinomial_naive_bayes',

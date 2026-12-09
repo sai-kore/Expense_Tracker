@@ -12,6 +12,7 @@ function createAnalyticsRoutes({ env }) {
   router.get('/trends', auth, validate(validators.trends), controller.trends);
   router.get('/forecast', auth, validate(validators.forecast), controller.forecast);
   router.get('/anomalies', auth, validate(validators.anomalies), controller.anomalies);
+  router.get('/impulse', auth, validate(validators.impulse), controller.impulse);
   router.get('/spending-intent', auth, validate(validators.spendingIntent), controller.spendingIntent);
   return router;
 }

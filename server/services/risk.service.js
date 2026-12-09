@@ -12,13 +12,16 @@ async function getLiquidity(userId, query = {}) {
   const today = expensesService.localDateString(now, timezone);
   const horizonDays = query.horizonDays ?? 30;
   const through = expensesService.addDays(today, horizonDays - 1);
-  const [actualCashPaise, reservedSavingsPaise, essentialPaise] = await Promise.all([
+  const [actualCashPaise, reservedSavingsPaise, essentialPaise, plannedBillsPaise] = await Promise.all([
     forecastService.getActualCash(userId, profile, timezone, now),
     forecastService.getReservedSavings(userId),
     expensesService.sumUpcomingEssential(profile, today, through),
+    expensesService.sumUpcomingPlanned(profile, today, through),
   ]);
   const availableCashPaise = actualCashPaise === null ? null : Math.max(0, actualCashPaise - reservedSavingsPaise);
-  const availableToSpendPaise = actualCashPaise === null ? null : Math.max(0, availableCashPaise - essentialPaise);
+  const availableToSpendPaise = actualCashPaise === null ? null : Math.max(0, availableCashPaise - plannedBillsPaise);
+  // Keep one more essentials reserve liquid before recommending a monthly investment.
+  const maxSafeMonthlyInvestmentPaise = availableToSpendPaise === null ? null : Math.max(0, availableToSpendPaise - essentialPaise);
   const proposedPaise = query.proposedMonthlyInvestment === undefined
     ? null
     : rupeesToPaise(query.proposedMonthlyInvestment, { allowZero: true });
@@ -29,6 +32,11 @@ async function getLiquidity(userId, query = {}) {
   const runwayDays = availableCashPaise === null || !estimate.sufficient || estimate.dailyPaise <= 0
     ? null
     : Number((availableCashPaise / estimate.dailyPaise).toFixed(1));
+  let recommendation = 'proceed';
+  if (actualCashPaise === null || runwayDays === null || runwayDays < 7) recommendation = 'defer';
+  else if (maxSafeMonthlyInvestmentPaise === 0 || (proposedPaise !== null && proposedPaise > maxSafeMonthlyInvestmentPaise)) {
+    recommendation = maxSafeMonthlyInvestmentPaise > 0 ? 'reduce' : 'defer';
+  }
   const reasons = [];
   const dataQuality = [];
   if (actualCashPaise === null) {
@@ -57,10 +65,14 @@ async function getLiquidity(userId, query = {}) {
     actualCash: actualCashPaise === null ? null : paiseToRupees(actualCashPaise),
     reservedSavings: paiseToRupees(reservedSavingsPaise),
     upcomingEssentialExpenses: paiseToRupees(essentialPaise),
+    upcomingPlannedBills: paiseToRupees(plannedBillsPaise),
     availableToSpend: availableToSpendPaise === null ? null : paiseToRupees(availableToSpendPaise),
+    essentialsToKeepLiquid: paiseToRupees(essentialPaise),
+    maxSafeMonthlyInvestment: maxSafeMonthlyInvestmentPaise === null ? null : paiseToRupees(maxSafeMonthlyInvestmentPaise),
     emergencyTarget: paiseToRupees(essentialPaise),
     proposedMonthlyInvestment: proposedPaise === null ? null : paiseToRupees(proposedPaise),
     affordable,
+    recommendation,
     runwayDays,
     averageDailySpend: estimate.sufficient ? paiseToRupees(Math.round(estimate.dailyPaise)) : null,
     reasons,

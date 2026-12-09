@@ -174,6 +174,7 @@ async function importCsv(userId, file, form = {}) {
       imported: 0,
       duplicates: previousBatch.importedCount + previousBatch.duplicateCount,
       failed: previousBatch.failedCount,
+      autoCategorised: previousBatch.autoCategorisedCount || 0,
       errors: previousBatch.rowErrors || [],
     };
   }
@@ -186,13 +187,14 @@ async function importCsv(userId, file, form = {}) {
     if (err.code !== 11000) throw err;
     const concurrentBatch = await ImportBatch.findOne({ userId, importKey }).lean();
     if (concurrentBatch && ['completed', 'partial'].includes(concurrentBatch.status)) {
-      return { imported: 0, duplicates: concurrentBatch.importedCount + concurrentBatch.duplicateCount, failed: concurrentBatch.failedCount, errors: concurrentBatch.rowErrors || [] };
+      return { imported: 0, duplicates: concurrentBatch.importedCount + concurrentBatch.duplicateCount, failed: concurrentBatch.failedCount, autoCategorised: concurrentBatch.autoCategorisedCount || 0, errors: concurrentBatch.rowErrors || [] };
     }
     throw new HttpError(409, 'CONFLICT', 'This statement is already being imported');
   }
   let imported = 0;
   let duplicates = 0;
   let failed = 0;
+  let autoCategorised = 0;
   const errors = [];
   const pendingTransactions = [];
 
@@ -210,7 +212,11 @@ async function importCsv(userId, file, form = {}) {
         let type;
         try { type = normalizeType(rowValue(row, mapping.type)); }
         catch (error) { error.field = 'type'; throw error; }
-        const category = (categoryOverrides[String(rowNumber)] || rowValue(row, mapping.category) || 'Other').toLowerCase();
+        const providedCategory = categoryOverrides[String(rowNumber)] || rowValue(row, mapping.category);
+        const suggestion = providedCategory ? null : suggestCategory(description);
+        const category = String(providedCategory || (suggestion?.confidence >= 0.5 ? suggestion.category : null) || 'other').toLowerCase();
+        const categorySource = providedCategory ? 'user' : 'auto';
+        const autoCategorisedRow = !providedCategory;
         if (category.length > 40) throw Object.assign(new Error('Category must be at most 40 characters'), { field: 'category' });
         let date;
         try { date = parseCsvDate(rowValue(row, mapping.date), dateFormat, timezone); }
@@ -221,6 +227,7 @@ async function importCsv(userId, file, form = {}) {
           amountPaise,
           type,
           category,
+          categorySource,
           date,
           notes: '',
           source: 'csv',
@@ -228,6 +235,7 @@ async function importCsv(userId, file, form = {}) {
         };
         transaction.fingerprint = transactionFingerprint({ ...transaction, sourceIdentity: `${batch._id}:${rowNumber}` });
         pendingTransactions.push({ transaction, rowNumber });
+        if (autoCategorisedRow) autoCategorised += 1;
       } catch (err) {
         if (err.statusCode) throw err;
         failed += 1;
@@ -264,6 +272,7 @@ async function importCsv(userId, file, form = {}) {
 
     batch.rowCount = parsed.rows.length;
     batch.importedCount = imported;
+    batch.autoCategorisedCount = autoCategorised;
     batch.duplicateCount = duplicates;
     batch.failedCount = failed;
     batch.rowErrors = errors;
@@ -274,6 +283,7 @@ async function importCsv(userId, file, form = {}) {
     batch.status = 'failed';
     batch.rowCount = 0;
     batch.importedCount = 0;
+    batch.autoCategorisedCount = 0;
     batch.duplicateCount = 0;
     batch.failedCount = 0;
     batch.rowErrors = [];
@@ -286,7 +296,9 @@ async function importCsv(userId, file, form = {}) {
     const savingsRule = await SavingsRule.findOne({ userId }).select('roundUpEnabled').lean();
     if (savingsRule?.roundUpEnabled) {
       const today = expensesService.localDateString(new Date(), timezone);
-      const { start, endExclusive } = dateRangeForLocalDay(today, timezone);
+      const earliest = expensesService.addDays(today, -7);
+      const { start } = dateRangeForLocalDay(earliest, timezone);
+      const { endExclusive } = dateRangeForLocalDay(today, timezone);
       const sameDayImports = await Transaction.find({
         userId, importId: batch._id, type: 'expense', date: { $gte: start, $lt: endExclusive },
       }).sort({ date: 1, createdAt: 1, _id: 1 }).lean();
@@ -312,7 +324,7 @@ async function importCsv(userId, file, form = {}) {
   } catch (_error) {
     automaticRoundUps = { allocated: 0, skipped: 0, unavailable: true };
   }
-  return { imported, duplicates, failed, errors, ...(automaticRoundUps ? { automaticRoundUps } : {}) };
+  return { imported, duplicates, failed, autoCategorised, errors, ...(automaticRoundUps ? { automaticRoundUps } : {}) };
 }
 
 module.exports = { importCsv, previewCsv, parseCsv, resolveMapping, parseCsvDate, MAX_FILE_BYTES, MAX_ROWS };

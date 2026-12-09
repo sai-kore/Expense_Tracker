@@ -146,6 +146,16 @@ The holdout MAE improved by about 11.8%. These are synthetic-only results, not
 real-user accuracy claims. Artifact:
 `ml/artifacts/discretionary_forecast.joblib`.
 
+## Holdout comparison
+
+| Task | Selected model | Baseline | Test result | Summary |
+| --- | --- | --- | --- | --- |
+| Discretionary forecast | Random Forest | 90-day trailing average | MAE ₹168.30/day vs ₹190.89/day | 11.8% lower MAE |
+| Spending anomalies | Isolation Forest | Median/MAD rule | Precision 0.2945, recall 0.3023 vs precision 0.3016, recall 0.1262 | Higher recall/F1, slightly lower precision |
+
+Both comparisons use generated synthetic transactions and held-out synthetic
+users. They do not establish performance on real students or real bank data.
+
 ## Synthetic evaluation from the first frozen feature run
 
 On a fresh, disjoint 300-user dataset, validation selected the eight-feature

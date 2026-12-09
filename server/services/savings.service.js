@@ -4,6 +4,7 @@ const SavingsRule = require('../models/SavingsRule');
 const SavingsEntry = require('../models/SavingsEntry');
 const Transaction = require('../models/Transaction');
 const Profile = require('../models/Profile');
+const expensesService = require('./expenses.service');
 const forecastService = require('./forecast.service');
 const { rupeesToPaise, paiseToRupees } = require('../utils/money');
 const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone, utcCalendarDate } = require('../utils/date');
@@ -93,6 +94,9 @@ async function totalReserved(userId) {
 }
 
 async function getOverview(userId) {
+  let lowSpendCheck;
+  try { lowSpendCheck = await runDailyLowSpendCheck(userId); }
+  catch (_error) { lowSpendCheck = { status: 'unavailable' }; }
   const { profile, timezone } = await userContext(userId);
   const now = new Date();
   const month = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit' }).format(now);
@@ -113,6 +117,7 @@ async function getOverview(userId) {
     goalsCount,
     monthlyAllocated: paiseToRupees(amounts.allocation || 0),
     monthlyReleased: paiseToRupees(amounts.release || 0),
+    lowSpendCheck,
   };
 }
 
@@ -236,9 +241,9 @@ async function autoRoundUpForTransaction(userId, transaction) {
     if (amountPaise > goal.targetAmountPaise - currentSavedPaise) return { status: 'skipped', reason: 'goal_target_near' };
     const { profile, timezone } = await userContext(userId);
     const today = localDateString(new Date(), timezone);
-    if (localDateString(new Date(transaction.date), timezone) !== today) {
-      return { status: 'skipped', reason: 'not_today' };
-    }
+    const transactionDay = localDateString(new Date(transaction.date), timezone);
+    const earliestEligibleDay = expensesService.addDays(today, -7);
+    if (transactionDay < earliestEligibleDay || transactionDay > today) return { status: 'skipped', reason: 'outside_recent_window' };
     try { await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule); }
     catch (err) {
       if (err.code === 'DAILY_SAVINGS_LIMIT') return { status: 'skipped', reason: 'daily_limit' };

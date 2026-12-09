@@ -19,7 +19,7 @@ const createBody = z.object({
   description: z.string().trim().min(1).max(160),
   amount: positiveMoneySchema,
   type: z.enum(['income', 'expense']),
-  category: z.string().trim().min(1).max(40).transform((value) => value.toLowerCase()),
+  category: z.string().trim().min(1).max(40).transform((value) => value.toLowerCase()).optional(),
   spendingIntent: z.enum(['planned', 'impulse']).nullable().optional(),
   date: transactionDateSchema,
   notes: z.string().max(500).optional().default(''),

@@ -157,9 +157,9 @@ describe('Stage 9 health, liquidity, alerts, and what-if', () => {
     const beforeSavings = await SavingsEntry.countDocuments({ userId });
     const beforeSimulations = await InvestmentSimulation.countDocuments({ userId });
     const extra = await agent.post('/api/v1/what-if').send({ scenario: 'extra_expense', amount: 250, durationMonths: 2 }).expect(200);
-    expect(extra.body.data.baseline).toMatchObject({ actualCash: 1000, upcomingEssentialExpenses: 400, availableToSpend: 600 });
+    expect(extra.body.data.baseline).toMatchObject({ actualCash: 1000, upcomingEssentialExpenses: 400, availableToSpend: 550 });
     expect(extra.body.data.projected.actualCashEquivalent).toBe(500);
-    expect(extra.body.data.projected.availableToSpend).toBe(350);
+    expect(extra.body.data.projected.availableToSpend).toBe(300);
     expect(extra.body.data.projected.liquidityWarning).toBe(true);
     expect(extra.body.data.emergencyActions).toMatchObject({ protectEssentialExpenses: true, pauseSuggestedInvestmentContributions: true, essentialExpensesNext30Days: 400 });
     expect(extra.body.data.emergencyActions.optionalExpensesToReview[0]).toMatchObject({ name: 'Streaming', monthlyAmount: 50 });
@@ -171,7 +171,7 @@ describe('Stage 9 health, liquidity, alerts, and what-if', () => {
     const delay = await agent.post('/api/v1/what-if').send({ scenario: 'allowance_delay', amount: 500, durationMonths: 1, delayDays: 90 }).expect(200);
     expect(delay.body.data.scenario.delayDays).toBe(90);
     expect(delay.body.data.projected.actualCashEquivalent).toBe(1000);
-    expect(delay.body.data.projected.availableToSpend).toBe(600);
+    expect(delay.body.data.projected.availableToSpend).toBe(550);
     expect(delay.body.data.projected.predictedMonthEndCash).toBeLessThan(delay.body.data.baseline.predictedMonthEndCash);
     await agent.post('/api/v1/what-if').send({ scenario: 'income_reduction', amount: 100, durationMonths: 1, delayDays: 10 }).expect(422);
     await agent.post('/api/v1/what-if').send({ scenario: 'extra_expense', amount: 0 }).expect(422);

@@ -8,13 +8,21 @@ const { parsePagination, paginationMeta } = require('../utils/pagination');
 const forecastService = require('./forecast.service');
 const expensesService = require('./expenses.service');
 const holdingsService = require('./investmentHoldings.service');
+const riskService = require('./risk.service');
 const { HttpError } = require('../utils/errors');
 
 function simulationDto(doc) {
   const item = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  const option = OPTION_BY_ID.get(item.optionId);
+  const conservativeRate = option?.annualReturnScenarios.conservative;
+  const worst = conservativeRate === undefined ? null : futureValueOfMonthlyContributions({
+    monthlyAmountPaise: item.monthlyAmountPaise, durationMonths: item.durationMonths,
+    annualReturnBps: Math.round(conservativeRate * 100), contributionTiming: item.contributionTiming || 'end',
+  });
   return {
     id: String(item._id),
     optionId: item.optionId,
+    optionLabel: option?.label || (item.optionId + ' SIP'),
     scenario: item.scenario,
     contributionTiming: item.contributionTiming,
     monthlyAmount: paiseToRupees(item.monthlyAmountPaise),
@@ -23,6 +31,9 @@ function simulationDto(doc) {
     investedAmount: paiseToRupees(item.investedAmountPaise),
     estimatedValue: paiseToRupees(item.estimatedValuePaise),
     estimatedGain: paiseToRupees(item.estimatedGainPaise),
+    worstCaseValue: worst ? paiseToRupees(worst.estimatedValuePaise) : null,
+    worstCaseGain: worst ? paiseToRupees(worst.estimatedGainPaise) : null,
+    explanation: 'Projection compounds monthly contributions using the effective monthly rate derived from the assumed annual rate. Conservative values are scenarios, not guarantees.',
     riskLevel: item.riskLevel,
     formulaVersion: item.formulaVersion,
     createdAt: new Date(item.createdAt).toISOString(),
@@ -37,7 +48,7 @@ async function liquidityWarning(userId, monthlyAmountPaise) {
   if (actualCashPaise === null) return undefined;
   const today = expensesService.localDateString(new Date(), timezone);
   const through = expensesService.addDays(today, 29);
-  const essentialPaise = await expensesService.sumUpcomingEssential(profile, today, through);
+  const essentialPaise = await expensesService.sumUpcomingPlanned(profile, today, through);
   const reservedPaise = await forecastService.getReservedSavings(userId);
   const availablePaise = Math.max(0, actualCashPaise - reservedPaise - essentialPaise);
   if (monthlyAmountPaise <= availablePaise) return undefined;
@@ -71,7 +82,10 @@ async function createSimulation(userId, body) {
     throw err;
   }
   const warning = await liquidityWarning(userId, monthlyAmountPaise);
-  const exposure = await holdingsService.getExposure(userId);
+  const [exposure, liquidity] = await Promise.all([
+    holdingsService.getExposure(userId, monthlyAmountPaise, option.riskLevel === 'high'),
+    riskService.getLiquidity(userId, { proposedMonthlyInvestment: body.monthlyAmount }),
+  ]);
   const doc = await InvestmentSimulation.create({
     userId,
     optionId: option.id,
@@ -89,8 +103,56 @@ async function createSimulation(userId, body) {
   });
   return {
     ...simulationDto(doc),
+    recommendation: liquidity.recommendation,
+    maxSafeMonthlyInvestment: liquidity.maxSafeMonthlyInvestment,
+    ...(liquidity.recommendation !== 'proceed' ? { guardrailMessage: 'Review cash reserves and planned bills before treating this contribution as affordable.' } : {}),
     ...(warning ? { liquidityWarning: warning } : {}),
     ...(option.riskLevel === 'high' && exposure.overexposed ? { exposureWarning: exposure.warning } : {}),
+  };
+}
+
+async function compareOptions(userId, body) {
+  const monthlyAmountPaise = rupeesToPaise(body.monthlyAmount);
+  const timing = body.contributionTiming || 'end';
+  const optionList = listInvestmentOptions();
+  const [liquidity, optionExposures] = await Promise.all([
+    riskService.getLiquidity(userId, { proposedMonthlyInvestment: body.monthlyAmount }),
+    Promise.all(optionList.map((option) => holdingsService.getExposure(userId, monthlyAmountPaise, option.riskLevel === 'high'))),
+  ]);
+  const projections = [];
+  const exposureByOption = {};
+  for (const [optionIndex, option] of optionList.entries()) {
+    const exposure = optionExposures[optionIndex];
+    exposureByOption[option.id] = exposure;
+    const results = Object.entries(option.annualReturnScenarios).map(([scenario, annualReturnPercent]) => {
+      const result = futureValueOfMonthlyContributions({
+        monthlyAmountPaise, durationMonths: body.durationMonths,
+        annualReturnBps: Math.round(annualReturnPercent * 100), contributionTiming: timing,
+      });
+      return { scenario, annualReturnAssumption: annualReturnPercent, value: result.estimatedValuePaise, gain: result.estimatedGainPaise };
+    });
+    const conservative = results.find((result) => result.scenario === 'conservative');
+    for (const result of results) {
+      projections.push({
+        optionId: option.id, optionLabel: option.label, riskLevel: option.riskLevel,
+        scenario: result.scenario, contributionTiming: timing, monthlyAmount: body.monthlyAmount,
+        durationMonths: body.durationMonths, annualReturnAssumption: result.annualReturnAssumption,
+        investedAmount: paiseToRupees(monthlyAmountPaise * body.durationMonths),
+        estimatedValue: paiseToRupees(result.value), estimatedGain: paiseToRupees(result.gain),
+        worstCaseValue: paiseToRupees(conservative.value), worstCaseGain: paiseToRupees(conservative.gain),
+        volatileExposurePercent: exposure.volatileExposurePercent,
+        exposureWarning: exposure.overexposed ? exposure.warning : null,
+        explanation: 'Monthly contributions are compounded using the effective monthly rate derived from the assumed annual rate; the conservative scenario is shown as the worst-case illustration.',
+        disclaimer: option.disclaimer,
+      });
+    }
+  }
+  return {
+    monthlyAmount: body.monthlyAmount, durationMonths: body.durationMonths, contributionTiming: timing,
+    projections, recommendation: liquidity.recommendation,
+    maxSafeMonthlyInvestment: liquidity.maxSafeMonthlyInvestment,
+    exposureByOption, guardrailMessage: liquidity.recommendation === 'proceed' ? null : 'Review cash reserves and planned bills before treating this contribution as affordable.',
+    disclaimer: 'Educational comparison only. No funds are invested and actual returns can be lower or negative.',
   };
 }
 
@@ -125,4 +187,4 @@ async function deleteSimulation(userId, id) {
   return { deleted: true };
 }
 
-module.exports = { listOptions, createSimulation, listSimulations, getSimulation, deleteSimulation, simulationDto, liquidityWarning };
+module.exports = { listOptions, createSimulation, compareOptions, listSimulations, getSimulation, deleteSimulation, simulationDto, liquidityWarning };

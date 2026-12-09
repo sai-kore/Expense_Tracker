@@ -1,0 +1,79 @@
+{
+  "info": {
+    "_postman_id": "fb9ec4dd-1180-49b7-9bcb-377c58e23bb3",
+    "name": "SmartFin PS 8 Objective Checks",
+    "description": "Local synthetic demo flow. Sign in, inspect profile, category inference, impulse triggers, forecast, CSV round-up, all nine simulator projections and liquidity guardrails. Synthetic results are not real-user validation.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1" },
+    { "key": "email", "value": "demo.student@smartfintech.dev" },
+    { "key": "password", "value": "student123" },
+    { "key": "today", "value": "" },
+    { "key": "month", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Login seeded synthetic user",
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(p => p.type !== 'literal').map(p => [p.type,p.value]));", "const today = parts.year + '-' + parts.month + '-' + parts.day;", "pm.collectionVariables.set('today', today);", "pm.collectionVariables.set('month', today.slice(0, 7));"] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Login succeeds', () => pm.response.to.have.status(200));", "const body = pm.response.json();", "pm.test('Seed user is authenticated', () => pm.expect(body.data.user.email).to.eql(pm.collectionVariables.get('email')));"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "Objective 1 - Student profile and fixed bills",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Profile includes planned bills and cash baseline', () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.fixedExpenses.length).to.be.above(0); pm.expect(d.openingBalance).to.be.above(0); });"] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/profile" }
+    },
+    {
+      "name": "Objective 2 - Auto-categorise a transaction",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Compound merchant is categorised automatically', () => { pm.response.to.have.status(201); const d = pm.response.json().data; pm.expect(d.category).to.eql('housing'); pm.expect(d.categorySource).to.eql('auto'); });"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"description\": \"Hostel mess fee\",\n  \"amount\": 120,\n  \"type\": \"expense\",\n  \"date\": \"{{today}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/transactions"
+      }
+    },
+    {
+      "name": "Objective 2 - Impulse triggers and label precision",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Seed data produces explainable impulse triggers', () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.items.length).to.be.above(0); pm.expect(d.items.some(x => x.triggers.length > 0)).to.eql(true); });"] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/analytics/impulse?month={{month}}" }
+    },
+    {
+      "name": "Objective 3 - Cash-flow forecast",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Seed history activates the forecast model', () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.method).to.eql('random_forest_discretionary_spend'); pm.expect(d.dataQuality).to.include('synthetic_model_estimate'); });"] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/analytics/forecast?month={{month}}" }
+    },
+    {
+      "name": "Objective 4 - CSV import and automatic round-up",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('CSV import classifies and allocates a capped round-up', () => { pm.response.to.have.status(201); const d = pm.response.json().data; pm.expect(d.imported).to.eql(1); pm.expect(d.autoCategorised).to.eql(1); pm.expect(d.automaticRoundUps.allocated).to.eql(1); });"] } }],
+      "request": {
+        "method": "POST",
+        "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "postman/demo-expenses.csv" }] },
+        "url": "{{baseUrl}}/transactions/import"
+      }
+    },
+    {
+      "name": "Objective 5 - Compare all nine investment projections",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Simulator returns three options by three scenarios', () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.projections).to.have.length(9); pm.expect(d.recommendation).to.be.oneOf(['proceed', 'reduce', 'defer']); });"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"monthlyAmount\": 500,\n  \"durationMonths\": 12,\n  \"contributionTiming\": \"end\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/investment-simulations/compare"
+      }
+    },
+    {
+      "name": "Objective 6 - Liquidity and investment guardrail",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Liquidity response reports bills and a safe contribution', () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d).to.have.property('maxSafeMonthlyInvestment'); pm.expect(d.recommendation).to.be.oneOf(['proceed', 'reduce', 'defer']); pm.expect(d.upcomingEssentialExpenses).to.be.a('number'); });"] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/risk/liquidity?proposedMonthlyInvestment=500" }
+    }
+  ]
+}

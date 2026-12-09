@@ -8,6 +8,11 @@ const createBody = z.object({
   scenario: z.enum(['conservative', 'moderate', 'optimistic']),
   contributionTiming: z.enum(['beginning', 'end']).default('end'),
 }).strict();
+const compareBody = z.object({
+  monthlyAmount: positiveMoneySchema,
+  durationMonths: z.number().int().min(1).max(600),
+  contributionTiming: z.enum(['beginning', 'end']).default('end'),
+}).strict();
 const holdingCreateBody = z.object({
   label: z.string().trim().min(1).max(80),
   assetType: z.enum(['equity', 'debt', 'gold', 'other']),
@@ -30,6 +35,7 @@ const listQuery = z.object({
 module.exports = {
   options: { query: z.object({}).strict(), body: z.object({}).strict() },
   create: { body: createBody },
+  compare: { body: compareBody },
   list: { query: listQuery },
   get: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
   remove: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },

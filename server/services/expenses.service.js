@@ -133,7 +133,7 @@ async function listUpcoming(userId, query = {}) {
   return { items, pagination: paginationMeta(page, limit, all.length), from, to };
 }
 
-async function sumUpcomingEssential(profile, from, to) {
+async function sumUpcomingEssential(profile, from, to, essentialOnly = true) {
   if (!profile) return 0;
   if (from > to) return 0;
   if (profile.userId) {
@@ -142,7 +142,7 @@ async function sumUpcomingEssential(profile, from, to) {
     const outstanding = await BillOccurrence.find({
       userId: profile.userId,
       dueDate: { $gte: monthStart, $lte: to },
-      isEssential: true,
+      ...(essentialOnly ? { isEssential: true } : {}),
       status: 'planned',
     }).select('amountPaise').lean();
     return outstanding.reduce((total, item) => total + item.amountPaise, 0);
@@ -155,7 +155,7 @@ async function sumUpcomingEssential(profile, from, to) {
   if (monthCount <= 0) return 0;
   let total = 0;
   for (const expense of profile.fixedExpenses) {
-    if (!expense.isEssential) continue;
+    if (essentialOnly && !expense.isEssential) continue;
     const monthDay = (serial) => {
       const year = Math.floor(serial / 12);
       const monthIndex = serial % 12;
@@ -174,6 +174,10 @@ async function sumUpcomingEssential(profile, from, to) {
   }
   if (!Number.isSafeInteger(total)) throw new HttpError(422, 'VALIDATION_ERROR', 'Forecast expense total exceeds the supported range');
   return total;
+}
+
+async function sumUpcomingPlanned(profile, from, to) {
+  return sumUpcomingEssential(profile, from, to, false);
 }
 
 async function updateBillOccurrence(userId, id, body) {
@@ -201,4 +205,4 @@ async function updateBillOccurrence(userId, id, body) {
   };
 }
 
-module.exports = { listUpcoming, sumUpcomingEssential, updateBillOccurrence, ensureBillOccurrences, localDateString, addDays, daysBetweenInclusive, occurrences };
+module.exports = { listUpcoming, sumUpcomingEssential, sumUpcomingPlanned, updateBillOccurrence, ensureBillOccurrences, localDateString, addDays, daysBetweenInclusive, occurrences };

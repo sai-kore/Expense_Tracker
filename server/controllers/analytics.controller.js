@@ -1,5 +1,6 @@
 const analyticsService = require('../services/analytics.service');
 const anomalyService = require('../services/anomaly.service');
+const impulseService = require('../services/impulse.service');
 const { sendSuccess } = require('../utils/response');
 
 const summary = async (req, res, next) => {
@@ -28,5 +29,9 @@ const spendingIntent = async (req, res, next) => {
   try { return sendSuccess(res, await analyticsService.spendingIntentSummary(req.user.id, req.query.month)); }
   catch (err) { return next(err); }
 };
+const impulse = async (req, res, next) => {
+  try { return sendSuccess(res, await impulseService.getImpulseReport(req.user.id, req.query.month)); }
+  catch (err) { return next(err); }
+};
 
-module.exports = { summary, spendingBreakdown, trends, forecast, anomalies, spendingIntent };
+module.exports = { summary, spendingBreakdown, trends, forecast, anomalies, spendingIntent, impulse };

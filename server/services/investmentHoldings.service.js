@@ -16,14 +16,17 @@ function holdingDto(item) {
   };
 }
 
-function summarizeExposure(items, riskTolerance = 'moderate') {
+function summarizeExposure(items, riskTolerance = 'moderate', proposedPaise = 0, proposedIsVolatile = true) {
   const totalPaise = items.reduce((sum, item) => sum + item.currentValuePaise, 0);
   const volatilePaise = items.reduce((sum, item) => sum + (VOLATILE_ASSETS.has(item.assetType) ? item.currentValuePaise : 0), 0);
   const limit = EXPOSURE_LIMIT_BY_RISK[riskTolerance] ?? EXPOSURE_LIMIT_BY_RISK.moderate;
-  const exposure = totalPaise ? volatilePaise / totalPaise : 0;
+  const denominator = totalPaise + proposedPaise;
+  const numerator = volatilePaise + (proposedIsVolatile ? proposedPaise : 0);
+  const exposure = denominator ? numerator / denominator : 0;
   const overexposed = totalPaise > 0 && exposure > limit;
   return {
     totalValue: paiseToRupees(totalPaise),
+    ...(proposedPaise ? { proposedContribution: paiseToRupees(proposedPaise) } : {}),
     volatileValue: paiseToRupees(volatilePaise),
     volatileExposurePercent: Number((exposure * 100).toFixed(1)),
     guardrailLimitPercent: Math.round(limit * 100),
@@ -82,12 +85,12 @@ async function deleteHolding(userId, id) {
   return { deleted: true };
 }
 
-async function getExposure(userId) {
+async function getExposure(userId, proposedPaise = 0, proposedIsVolatile = true) {
   const [items, riskTolerance] = await Promise.all([
     InvestmentHolding.find({ userId: new mongoose.Types.ObjectId(userId) }).select('assetType currentValuePaise').lean(),
     getRiskTolerance(userId),
   ]);
-  return summarizeExposure(items, riskTolerance);
+  return summarizeExposure(items, riskTolerance, proposedPaise, proposedIsVolatile);
 }
 
 module.exports = { listHoldings, createHolding, updateHolding, deleteHolding, getExposure, summarizeExposure, EXPOSURE_LIMIT_BY_RISK };

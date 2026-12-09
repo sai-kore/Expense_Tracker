@@ -53,6 +53,22 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
     expect(response.body.data.note).toContain('do not establish intent');
   });
 
+  test('returns impulse triggers and precision against labelled transactions', async () => {
+    const { agent } = await authenticatedAgent();
+    const month = currentMonth();
+    for (const [index, intent] of ['impulse', 'planned', undefined].entries()) {
+      await agent.post('/api/v1/transactions').send({
+        description: 'Campus snacks ' + index, amount: 80, type: 'expense', category: 'food',
+        date: month + '-08', ...(intent ? { spendingIntent: intent } : {}),
+      }).expect(201);
+    }
+    const report = await agent.get('/api/v1/analytics/impulse?month=' + month).expect(200);
+    expect(report.body.data.items).toHaveLength(3);
+    expect(report.body.data.items.every((item) => item.triggers.includes('same_day_category_burst'))).toBe(true);
+    expect(report.body.data).toMatchObject({ total: 240, discretionarySpend: 240, discretionarySharePercent: 100 });
+    expect(report.body.data.evaluation).toMatchObject({ labeledFlagCount: 2, impulseLabelsAmongFlags: 1, precision: 0.5 });
+  });
+
   test('forecasts from actual cash and a stated historical spending baseline', async () => {
     const { agent, userId } = await authenticatedAgent();
     const month = currentMonth();

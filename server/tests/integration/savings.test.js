@@ -101,6 +101,11 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await agent.put('/api/v1/savings/rules').send({
       roundUpEnabled: true, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100,
     }).expect(200);
+    const backdated = await agent.post('/api/v1/transactions').send({
+      description: 'Backdated campus coffee', amount: 23.5, type: 'expense', category: 'food', date: dayOffset(-3),
+    }).expect(201);
+    expect(backdated.body.data.automaticSavings).toMatchObject({ status: 'allocated', amount: 6.5 });
+    expect(await SavingsEntry.countDocuments({ userId, triggerTransactionId: backdated.body.data.id, source: 'round_up' })).toBe(1);
     await agent.post('/api/v1/savings/allocations').send({
       goalId: goal.id, amount: 6, source: 'round_up', transactionId: transaction.body.data.id,
     }).expect(422);
@@ -119,7 +124,7 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     expect(await SavingsEntry.countDocuments({ userId, triggerTransactionId: automatic.body.data.id, source: 'round_up' })).toBe(1);
     const automaticTransaction = await Transaction.findById(automatic.body.data.id);
     expect(await require('../../services/savings.service').autoRoundUpForTransaction(userId, automaticTransaction)).toMatchObject({ status: 'already_allocated', amount: 6.5 });
-    expect(await SavingsEntry.countDocuments({ userId })).toBe(2);
+    expect(await SavingsEntry.countDocuments({ userId })).toBe(3);
     expect(automaticTransaction).toBeTruthy();
   });
 

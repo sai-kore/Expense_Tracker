@@ -35,7 +35,10 @@ async function summary(userId, requestedMonth) {
   const lastDate = `${month}-${String(lastDay).padStart(2, '0')}`;
   const today = expensesService.localDateString(new Date(), timezone);
   const upcomingFrom = month === currentMonth ? today : month > currentMonth ? firstDate : lastDate;
-  const upcomingPaise = month < currentMonth ? 0 : await expensesService.sumUpcomingEssential(profile, upcomingFrom, lastDate);
+  const [upcomingPaise, essentialPaise] = month < currentMonth ? [0, 0] : await Promise.all([
+    expensesService.sumUpcomingPlanned(profile, upcomingFrom, lastDate),
+    expensesService.sumUpcomingEssential(profile, upcomingFrom, lastDate),
+  ]);
   const availableCashPaise = actualCashPaise === null ? null : Math.max(0, actualCashPaise - reservedSavingsPaise);
   const availableToSpendPaise = actualCashPaise === null ? null : Math.max(0, actualCashPaise - reservedSavingsPaise - upcomingPaise);
   const forecast = month >= currentMonth ? await forecastService.buildForecast(userId, month) : null;
@@ -55,7 +58,8 @@ async function summary(userId, requestedMonth) {
     actualCashBalance: actualCashPaise === null ? null : paiseToRupees(actualCashPaise),
     reservedSavings: paiseToRupees(reservedSavingsPaise),
     availableCash: availableCashPaise === null ? null : paiseToRupees(availableCashPaise),
-    upcomingEssentialExpenses: paiseToRupees(upcomingPaise),
+    upcomingPlannedBills: paiseToRupees(upcomingPaise),
+    upcomingEssentialExpenses: paiseToRupees(essentialPaise),
     availableToSpend: availableToSpendPaise === null ? null : paiseToRupees(availableToSpendPaise),
     dailySafeToSpend: dailySafePaise === null ? null : paiseToRupees(dailySafePaise),
     predictedMonthEndBalance: forecast?.predictedMonthEndCash ?? null,
