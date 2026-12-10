@@ -8,9 +8,13 @@ function normalizeReference(reference) {
   return String(reference || '').normalize('NFKC').trim().replace(/\s+/g, '').toUpperCase();
 }
 
-function transactionFingerprint({ date, amountPaise, type, description, sourceIdentity = '' }) {
+function transactionFingerprint({ date, amountPaise, type, description, reference = '', duplicateOrdinal = 0 }) {
   const normalizedDescription = normalizeDescription(description);
-  const canonical = [new Date(date).toISOString(), amountPaise, type, normalizedDescription, sourceIdentity].join('|');
+  const normalizedReference = normalizeReference(reference);
+  const identity = normalizedReference
+    ? ['reference', normalizedReference]
+    : [new Date(date).toISOString(), amountPaise, type, normalizedDescription];
+  const canonical = [...identity, duplicateOrdinal > 0 ? `duplicate:${duplicateOrdinal}` : ''].join('|');
   return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 

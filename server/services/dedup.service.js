@@ -12,7 +12,7 @@ function toSafePaise(amount, amountPaise) {
  * Annotates candidate transactions with cross-import and within-batch duplicate matches.
  * Does not discard any rows; returns match metadata so the user can decide.
  */
-async function annotateDuplicates(userId, candidates, timezone = DEFAULT_TIMEZONE) {
+async function annotateDuplicates(userId, candidates, timezone = DEFAULT_TIMEZONE, options = {}) {
   if (!Array.isArray(candidates) || candidates.length === 0) return [];
 
   const normalized = candidates.map((item, idx) => {
@@ -91,8 +91,8 @@ async function annotateDuplicates(userId, candidates, timezone = DEFAULT_TIMEZON
     };
   });
 
-  // Track seen items within this batch for within-batch duplicate hints
-  const seenInBatch = new Map();
+  const seenReferences = new Map();
+  const seenWithoutReferences = new Map();
 
   return candidates.map((item, idx) => {
     const cur = normalized[idx];
@@ -106,45 +106,51 @@ async function annotateDuplicates(userId, candidates, timezone = DEFAULT_TIMEZON
       };
     }
 
-    const exactMatches = [];
-    const potentialMatches = [];
+    const referenceMatches = [];
+    const fieldMatches = [];
 
     for (const ex of existingNormalized) {
-      if (cur.reference && ex.normRef && cur.reference === ex.normRef && cur.amountPaise === ex.amountPaise && cur.type === ex.type) {
-        exactMatches.push({ ...ex, matchType: 'reference' });
-      } else if (cur.dedupKey && ex.dedupKey === cur.dedupKey) {
-        exactMatches.push({ ...ex, matchType: 'exact_fields' });
-      } else if (ex.date === cur.calendarDate && ex.amountPaise === cur.amountPaise && ex.type === cur.type) {
-        potentialMatches.push({ ...ex, matchType: 'same_day_amount' });
+      if (cur.reference && ex.normRef && cur.reference === ex.normRef) {
+        referenceMatches.push({ ...ex, matchType: 'reference' });
+      } else if (
+        !cur.reference &&
+        ex.date === cur.calendarDate &&
+        ex.amountPaise === cur.amountPaise &&
+        ex.type === cur.type &&
+        cur.normDesc === ex.normDesc
+      ) {
+        fieldMatches.push({ ...ex, matchType: 'exact_fields' });
       }
     }
 
-    const batchKey = `${cur.calendarDate}|${cur.amountPaise}|${cur.type}`;
-    const priorRowNumbers = seenInBatch.get(batchKey) || [];
-    seenInBatch.set(batchKey, [...priorRowNumbers, item.rowNumber ?? idx + 1]);
+    const batchKey = `${cur.calendarDate}|${cur.amountPaise}|${cur.type}|${cur.normDesc}`;
+    const seen = cur.reference ? seenReferences : seenWithoutReferences;
+    const withinBatchMatches = options.includeWithinBatch === false ? [] : (seen.get(cur.reference || batchKey) || []);
+    if (options.includeWithinBatch !== false) {
+      seen.set(cur.reference || batchKey, [...withinBatchMatches, item.rowNumber ?? idx + 1]);
+    }
 
-    if (exactMatches.length > 0) {
-      const hasRefMatch = exactMatches.some((m) => m.matchType === 'reference');
+    if (referenceMatches.length > 0 || (cur.reference && withinBatchMatches.length > 0)) {
       return {
         ...item,
         duplicateStatus: 'exact_match',
-        duplicateReason: hasRefMatch
+        duplicateReason: referenceMatches.length > 0
           ? `Matches existing transaction by reference/UTR (${cur.reference})`
-          : 'Matches existing transaction with same date, amount, type, and description',
-        duplicateMatches: exactMatches.slice(0, 3).map(({ normRef, normDesc, dedupKey, amountPaise, ...rest }) => rest),
+          : `Matches reference/UTR (${cur.reference}) on row ${withinBatchMatches.join(', ')} in this upload`,
+        duplicateMatches: referenceMatches.slice(0, 3).map(({ normRef, normDesc, dedupKey, amountPaise, ...rest }) => rest),
         defaultInclude: false,
       };
     }
 
-    if (potentialMatches.length > 0 || priorRowNumbers.length > 0) {
+    if (fieldMatches.length > 0 || withinBatchMatches.length > 0) {
       const reasons = [];
-      if (potentialMatches.length > 0) reasons.push('Same date, amount, and type as an existing transaction');
-      if (priorRowNumbers.length > 0) reasons.push(`Same date, amount, and type as row ${priorRowNumbers.join(', ')} in this upload`);
+      if (fieldMatches.length > 0) reasons.push('No reference matched; same date, amount, and description as an existing transaction');
+      if (withinBatchMatches.length > 0) reasons.push(`Same transaction fields as row ${withinBatchMatches.join(', ')} in this upload`);
       return {
         ...item,
         duplicateStatus: 'potential_duplicate',
         duplicateReason: reasons.join('; '),
-        duplicateMatches: potentialMatches.slice(0, 3).map(({ normRef, normDesc, dedupKey, amountPaise, ...rest }) => rest),
+        duplicateMatches: fieldMatches.slice(0, 3).map(({ normRef, normDesc, dedupKey, amountPaise, ...rest }) => rest),
         defaultInclude: true,
       };
     }

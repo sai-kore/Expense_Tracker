@@ -201,7 +201,7 @@ function parseCsvDate(value, dateFormat, timezone) {
 }
 
 function suggestDateFormat(rows, dateHeader) {
-  if (!dateHeader || !rows.length) return { dateFormatNeeded: false, suggestedDateFormat: null };
+  if (!dateHeader || !rows.length) return { dateFormatNeeded: false, dateFormatAmbiguous: false, suggestedDateFormat: null };
   let needsFormat = false;
   let slashOrDashSep = null;
   let firstGt12 = false;
@@ -217,11 +217,11 @@ function suggestDateFormat(rows, dateHeader) {
       if (Number(sepMatch[3]) > 12) secondGt12 = true;
     }
   }
-  if (!needsFormat) return { dateFormatNeeded: false, suggestedDateFormat: null };
+  if (!needsFormat) return { dateFormatNeeded: false, dateFormatAmbiguous: false, suggestedDateFormat: null };
   const sep = slashOrDashSep || '/';
-  if (firstGt12 && !secondGt12) return { dateFormatNeeded: true, suggestedDateFormat: `DD${sep}MM${sep}YYYY` };
-  if (secondGt12 && !firstGt12) return { dateFormatNeeded: true, suggestedDateFormat: `MM${sep}DD${sep}YYYY` };
-  return { dateFormatNeeded: true, suggestedDateFormat: `DD${sep}MM${sep}YYYY` };
+  if (firstGt12 && !secondGt12) return { dateFormatNeeded: true, dateFormatAmbiguous: false, suggestedDateFormat: `DD${sep}MM${sep}YYYY` };
+  if (secondGt12 && !firstGt12) return { dateFormatNeeded: true, dateFormatAmbiguous: false, suggestedDateFormat: `MM${sep}DD${sep}YYYY` };
+  return { dateFormatNeeded: true, dateFormatAmbiguous: true, suggestedDateFormat: null };
 }
 
 function cleanMoneyText(value) {
@@ -317,7 +317,7 @@ async function previewCsv(file, form = {}, userId = null) {
 
   const { mapping, issues, isComplete } = detectMappingBestEffort(parsed.headers, form.mapping);
   const dateHint = suggestDateFormat(parsed.rows, mapping.date);
-  const effectiveDateFormat = dateFormat || (dateHint.dateFormatNeeded ? dateHint.suggestedDateFormat : undefined);
+  const effectiveDateFormat = dateFormat || dateHint.suggestedDateFormat || undefined;
   const profile = userId ? await Profile.findOne({ userId }).select('timezone').lean() : null;
   const timezone = profile?.timezone || DEFAULT_TIMEZONE;
 
@@ -391,6 +391,7 @@ async function previewCsv(file, form = {}, userId = null) {
     mappingIssues: issues,
     mappingComplete: isComplete,
     dateFormatNeeded: dateHint.dateFormatNeeded,
+    dateFormatAmbiguous: dateHint.dateFormatAmbiguous,
     suggestedDateFormat: effectiveDateFormat || null,
     rows: rowsWithDuplicates,
     rowsNeedingReview: rowsWithDuplicates.length,
@@ -489,6 +490,7 @@ async function importCsv(userId, file, form = {}) {
   let autoCategorised = 0;
   const errors = [];
   const pendingTransactions = [];
+  const fingerprintCounts = new Map();
 
   try {
     for (let index = 0; index < parsed.rows.length; index += 1) {
@@ -523,7 +525,10 @@ async function importCsv(userId, file, form = {}) {
           importId: batch._id,
           dedupKey: transactionDedupKey({ calendarDate, amountPaise, type, description }),
         };
-        transaction.fingerprint = transactionFingerprint({ ...transaction, sourceIdentity: `${batch._id}:${rowNumber}` });
+        const fingerprint = transactionFingerprint(transaction);
+        const duplicateOrdinal = transaction.reference ? 0 : (fingerprintCounts.get(fingerprint) || 0);
+        fingerprintCounts.set(fingerprint, duplicateOrdinal + 1);
+        transaction.fingerprint = transactionFingerprint({ ...transaction, duplicateOrdinal });
         pendingTransactions.push({ transaction, rowNumber });
         if (autoCategorisedRow) autoCategorised += 1;
       } catch (err) {
@@ -533,9 +538,24 @@ async function importCsv(userId, file, form = {}) {
       }
     }
 
+    const existingMatches = await annotateDuplicates(userId, pendingTransactions.map(({ transaction, rowNumber }) => ({
+      rowNumber,
+      date: transaction.date,
+      calendarDate: calendarDateInTimezone(transaction.date, timezone),
+      amountPaise: transaction.amountPaise,
+      type: transaction.type,
+      description: transaction.description,
+      reference: transaction.reference,
+    })), timezone, { includeWithinBatch: false });
+    const existingDuplicateIndexes = new Set(existingMatches
+      .map((candidate, candidateIndex) => candidate.duplicateStatus === 'exact_match' || candidate.duplicateStatus === 'potential_duplicate' ? candidateIndex : -1)
+      .filter((candidateIndex) => candidateIndex >= 0));
+    duplicates += existingDuplicateIndexes.size;
+    const insertableTransactions = pendingTransactions.filter((_, candidateIndex) => !existingDuplicateIndexes.has(candidateIndex));
+
     const chunkSize = 500;
-    for (let offset = 0; offset < pendingTransactions.length; offset += chunkSize) {
-      const chunk = pendingTransactions.slice(offset, offset + chunkSize);
+    for (let offset = 0; offset < insertableTransactions.length; offset += chunkSize) {
+      const chunk = insertableTransactions.slice(offset, offset + chunkSize);
       try {
         const inserted = await Transaction.insertMany(chunk.map(({ transaction }) => transaction), { ordered: false });
         imported += inserted.length;
@@ -594,9 +614,14 @@ async function confirmWizardImport(userId, payload = {}) {
   if (items.length > MAX_ROWS) throw new HttpError(413, 'FILE_TOO_LARGE', `Cannot import more than ${MAX_ROWS} transactions at once`);
 
   const source = ['csv', 'pdf', 'ocr'].includes(payload.source) ? payload.source : 'csv';
-  const skippedDuplicates = Number.isSafeInteger(payload.skippedDuplicates) && payload.skippedDuplicates >= 0 ? payload.skippedDuplicates : 0;
   const originalFilename = path.basename(String(payload.originalFilename || `wizard.${source}`).replace(/\\/g, '/')).slice(0, 255) || `wizard.${source}`;
-  const contentSha256 = crypto.createHash('sha256').update(JSON.stringify({ source, originalFilename, items })).digest('hex');
+  if (payload.dateFormat && !DATE_FORMATS.has(payload.dateFormat)) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Unsupported dateFormat');
+  }
+  if (source === 'csv' && !payload.dateFormat && items.some((item) => /^\d{1,2}([/-])\d{1,2}\1\d{4}$/.test(String(item?.rawDate || '').trim()))) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Confirm the CSV date format before importing ambiguous dates');
+  }
+  const contentSha256 = crypto.createHash('sha256').update(JSON.stringify({ source, originalFilename, dateFormat: payload.dateFormat || null, items })).digest('hex');
   const importKey = payload.clientRequestId
     ? crypto.createHash('sha256').update(JSON.stringify({ contentSha256, clientRequestId: String(payload.clientRequestId) })).digest('hex')
     : contentSha256;
@@ -627,11 +652,12 @@ async function confirmWizardImport(userId, payload = {}) {
   });
 
   let imported = 0;
-  let duplicates = skippedDuplicates;
+  let duplicates = 0;
   let failed = 0;
   let autoCategorised = 0;
   const errors = [];
   const pendingTransactions = [];
+  const fingerprintCounts = new Map();
 
   try {
     for (let index = 0; index < items.length; index += 1) {
@@ -683,7 +709,10 @@ async function confirmWizardImport(userId, payload = {}) {
           importId: batch._id,
           dedupKey: transactionDedupKey({ calendarDate, amountPaise, type, description }),
         };
-        transaction.fingerprint = transactionFingerprint({ ...transaction, sourceIdentity: `${batch._id}:${rowNumber}:${index}` });
+        const fingerprint = transactionFingerprint(transaction);
+        const duplicateOrdinal = transaction.reference ? 0 : (fingerprintCounts.get(fingerprint) || 0);
+        fingerprintCounts.set(fingerprint, duplicateOrdinal + 1);
+        transaction.fingerprint = transactionFingerprint({ ...transaction, duplicateOrdinal });
         pendingTransactions.push({ transaction, rowNumber });
       } catch (err) {
         failed += 1;
@@ -693,9 +722,25 @@ async function confirmWizardImport(userId, payload = {}) {
       }
     }
 
+    const candidates = pendingTransactions.map(({ transaction, rowNumber }) => ({
+      rowNumber,
+      date: transaction.date,
+      calendarDate: calendarDateInTimezone(transaction.date, timezone),
+      amountPaise: transaction.amountPaise,
+      type: transaction.type,
+      description: transaction.description,
+      reference: transaction.reference,
+    }));
+    const annotated = await annotateDuplicates(userId, candidates, timezone);
+    const duplicateIndexes = new Set(annotated
+      .map((candidate, candidateIndex) => candidate.duplicateStatus === 'exact_match' || candidate.duplicateStatus === 'potential_duplicate' ? candidateIndex : -1)
+      .filter((candidateIndex) => candidateIndex >= 0));
+    duplicates += duplicateIndexes.size;
+    const insertable = pendingTransactions.filter((_, candidateIndex) => !duplicateIndexes.has(candidateIndex));
+
     const chunkSize = 500;
-    for (let offset = 0; offset < pendingTransactions.length; offset += chunkSize) {
-      const chunk = pendingTransactions.slice(offset, offset + chunkSize);
+    for (let offset = 0; offset < insertable.length; offset += chunkSize) {
+      const chunk = insertable.slice(offset, offset + chunkSize);
       try {
         const inserted = await Transaction.insertMany(chunk.map(({ transaction }) => transaction), { ordered: false });
         imported += inserted.length;
@@ -718,7 +763,7 @@ async function confirmWizardImport(userId, payload = {}) {
       }
     }
 
-    batch.rowCount = items.length + skippedDuplicates;
+    batch.rowCount = items.length;
     batch.importedCount = imported;
     batch.autoCategorisedCount = autoCategorised;
     batch.duplicateCount = duplicates;

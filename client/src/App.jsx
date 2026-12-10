@@ -229,7 +229,7 @@ function EmergencyPage(){
   <PageTitle eyebrow="WHEN PLANS CHANGE" title="Emergency mode" description="Review your current liquidity and test planning scenarios." action={<span className="emergency-badge"><span/> Planning view</span>}/>
   <div className="data-note"><Info size={15}/>Scenarios are non-mutating planning estimates. They do not create transactions, change savings, pause accounts, cancel payments, or modify investments.</div>
   {error&&<AlertBox>{error}</AlertBox>}
-  <Card className="emergency-banner"><span className="emergency-emblem"><ShieldAlert size={27}/></span><div><span className="eyebrow">YOUR CURRENT PICTURE</span><h2>{liquidity?.runwayDays!=null&&Number(liquidity.runwayDays)>20?'There’s some breathing room.':'Let’s make a careful plan.'}</h2><p>Current cash and runway figures come directly from your account’s liquidity data.</p></div><span className="banner-days"><b>{loading?'…':liquidity?.runwayDays==null?'—':liquidity.runwayDays}</b><small>estimated days<br/>of runway</small></span></Card>
+  <Card className="emergency-banner"><span className="emergency-emblem"><ShieldAlert size={27}/></span><div><span className="eyebrow">YOUR CURRENT PICTURE</span><h2>{liquidity?.runwayDays!=null&&Number(liquidity.runwayDays)>20?'There’s some breathing room.':'Let’s make a careful plan.'}</h2><p>Post-obligation runway reserves cash for upcoming planned bills.</p></div><span className="banner-days"><b>{loading?'…':liquidity?.runwayDays==null?'—':liquidity.runwayDays}</b><small>days after<br/>planned bills</small></span></Card>
   <div className="emergency-grid">
    <Card className="emergency-cash"><h3>Scenario assumptions</h3><p>Adjust the account values used by the backend simulation. These changes are not saved.</p>
     <label>Adjusted actual cash <span>{liquidity?.actualCash==null&&!cashOverride?'Set scenario override · ':''}{money(actualCash)}</span><input type="range" min="0" max={actualCashLimit} step="100" value={actualCash} onChange={e=>{setActualCash(Number(e.target.value));setCashOverride(true);setResult(null)}}/></label>
@@ -246,7 +246,7 @@ function EmergencyPage(){
     <div className="breakdown-row"><span><i className="bd-orange"/> Upcoming essential expenses</span><b>{money(liquidity?.upcomingEssentialExpenses)}</b></div>
     <div className="breakdown-row breakdown-total"><span>Available to spend</span><b>{money(liquidity?.availableToSpend)}</b></div>
     <div className="breakdown-row"><span>Average daily spending</span><b>{money(liquidity?.averageDailySpend)}</b></div>
-    <div className="runway-callout"><Clock3 size={18}/><span><b>{liquidity?.runwayDays==null?'Runway unavailable':`${liquidity.runwayDays} days`}</b><small>Financial runway returned by the liquidity service.</small></span></div>
+    <div className="runway-callout"><Clock3 size={18}/><span><b>{liquidity?.runwayDays==null?'Post-obligation runway unavailable':`${liquidity.runwayDays} days after planned bills`}</b><small>Gross cash runway: {liquidity?.grossRunwayDays==null?'unavailable':`${liquidity.grossRunwayDays} days`}.</small></span></div>
    </Card>
   </div>
   {result&&<Card className="simulation-result"><div><h3>{scenarioLabels[result.scenario?.type||scenario]} · planning simulation</h3><p>No account or investment records were changed.</p>

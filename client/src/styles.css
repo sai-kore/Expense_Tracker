@@ -469,6 +469,22 @@
 .dashboard-insights .screen-row:last-child strong{color:#c52222}
 .dashboard-more{border:0;background:none;color:#34364a;padding:3px;display:grid;place-items:center;border-radius:8px}
 .dashboard-more:hover{background:#f2efff;color:#4935c6}
+.dashboard-options{position:relative}
+.dashboard-options>summary{list-style:none;cursor:pointer}
+.dashboard-options>summary::-webkit-details-marker{display:none}
+.dashboard-options>summary:focus-visible{outline:2px solid #8066e8;outline-offset:2px}
+.dashboard-options-menu{position:absolute;z-index:20;top:calc(100% + 5px);right:0;width:210px;padding:5px;background:#fff;border:1px solid #e6e0ff;border-radius:11px;box-shadow:0 10px 28px rgba(35,25,90,.16)}
+.dashboard-options-menu>a,.dashboard-options-menu>button{display:flex;width:100%;align-items:center;gap:8px;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:#34364a;text-align:left;text-decoration:none;font:500 12px var(--font);cursor:pointer}
+.dashboard-options-menu>a:hover,.dashboard-options-menu>button:hover{background:#f2efff;color:#4935c6}
+.dashboard-health-modal{max-height:min(80vh,640px);overflow-y:auto}
+.health-info-intro,.health-info-disclaimer{color:#6e6c81;font:400 12px/1.65 var(--font)}
+.health-info-factors{border-top:1px solid #f0edf7;margin-top:16px}
+.health-info-factor{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:11px 0;border-bottom:1px solid #f0edf7}
+.health-info-factor>span,.health-info-factor>strong{display:grid;gap:4px}
+.health-info-factor b,.health-info-factor>strong{color:#34364a;font:600 12px var(--font)}
+.health-info-factor small{color:#777387;font:400 10px/1.5 var(--font)}
+.health-info-factor>strong{text-align:right;white-space:nowrap}
+.health-info-disclaimer{margin-bottom:0}
 @media(max-width:1200px){.dashboard-shell .app-content{padding-inline:17px}.dashboard-shell .workspace-search{width:min(460px,48vw)}.dashboard-stats{gap:11px}.dashboard-stats .screen-stat{padding:14px;gap:11px}.dashboard-stats .screen-stat-icon{width:48px;height:48px;flex-basis:48px}.dashboard-stats .screen-stat strong{font-size:23px}.dashboard-middle{grid-template-columns:1.2fr 1fr 1fr}.dashboard-middle .screen-donut{flex-basis:165px;width:165px;height:165px}.dashboard-middle .screen-legend>span{font-size:11px}.dashboard-bottom{grid-template-columns:1fr 1.08fr .95fr}}
 @media(max-width:980px){.dashboard-shell .sidebar{width:252px}.dashboard-shell .app-main{margin-left:252px}.dashboard-shell .app-topbar{height:74px}.dashboard-shell .app-content{padding:20px}.dashboard-middle{grid-template-columns:1.15fr 1fr}.dashboard-middle>.dashboard-health{grid-column:1/-1}.dashboard-bottom{grid-template-columns:1fr 1fr}.dashboard-bottom>.dashboard-insights{grid-column:1/-1}.dashboard-stats .screen-stat{min-height:122px}.dashboard-middle>.screen-box{min-height:245px}}
 @media(max-width:680px){.dashboard-shell .sidebar{width:min(290px,84vw)}.dashboard-shell .app-main{margin-left:0}.dashboard-shell .app-topbar{height:66px}.dashboard-shell .app-content{padding:18px 13px 28px}.dashboard-screen .screen-title{padding:0;align-items:flex-start}.dashboard-screen .screen-title h1{font-size:28px}.dashboard-screen .screen-title p{font-size:14px}.dashboard-month{align-self:flex-start}.dashboard-stats{gap:9px}.dashboard-stats .screen-stat{min-height:108px;padding:11px;gap:8px}.dashboard-stats .screen-stat-icon{width:37px;height:37px;flex-basis:37px}.dashboard-stats .screen-stat-icon svg{width:21px;height:21px}.dashboard-stats .screen-stat small{font-size:10px}.dashboard-stats .screen-stat strong{font-size:19px}.dashboard-stats .screen-stat>div>span{font-size:10px}.dashboard-middle,.dashboard-bottom{grid-template-columns:1fr}.dashboard-middle>.dashboard-health,.dashboard-bottom>.dashboard-insights{grid-column:auto}.dashboard-middle>.screen-box,.dashboard-bottom>.screen-box{min-height:auto}.dashboard-middle .split-donut{min-height:180px}.dashboard-middle .screen-donut{flex-basis:150px;width:150px;height:150px}.dashboard-middle .screen-legend>span{font-size:10px}.dashboard-health .dashboard-health-arc{max-width:280px}.dashboard-forecast .screen-chart{height:195px}.dashboard-bottom{margin-top:12px}}

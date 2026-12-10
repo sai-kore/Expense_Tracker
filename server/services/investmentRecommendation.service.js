@@ -197,8 +197,8 @@ function buildDecisionSupport({
     cashExplanation = 'Set your opening balance in Settings so we can verify your emergency cash buffer before you commit monthly money.';
   } else if (liquidity?.runwayDays !== null && liquidity?.runwayDays < 7) {
     cashStatus = 'blocker';
-    cashSummary = `${formatInr(actualCash)} (${liquidity.runwayDays} days runway)`;
-    cashExplanation = `Available cash covers only ${liquidity.runwayDays} days of spending. Build at least a 7–30 day emergency cushion before investing.`;
+    cashSummary = `${formatInr(actualCash)} (${liquidity.runwayDays} days after planned bills)`;
+    cashExplanation = `Cash after upcoming planned bills covers only ${liquidity.runwayDays} days of spending. Build at least a 7–30 day emergency cushion before investing.`;
   } else if (actualCash < requiredReserve + (liquidity?.reservedSavings || 0)) {
     cashStatus = 'caution';
     cashSummary = `${formatInr(actualCash)} vs ${formatInr(requiredReserve)} reserve target`;

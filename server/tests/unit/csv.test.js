@@ -1,6 +1,6 @@
 const { parseCsv, resolveMapping, parseCsvDate, parseCsvEventDate, detectDelimiter, previewCsv } = require('../../services/csv.service');
 const { transactionFingerprint, transactionDedupKey, normalizeReference } = require('../../utils/fingerprint');
-const { detectFileKind, parseReceiptText, parsePdfStatementLines } = require('../../services/documentExtract.service');
+const { detectFileKind, parseReceiptText, parsePdfStatementLines, selectDocumentRows } = require('../../services/documentExtract.service');
 
 describe('CSV import helpers', () => {
   test('parses headers and rows and detects common bank statement columns', async () => {
@@ -8,6 +8,20 @@ describe('CSV import helpers', () => {
     expect(parsed.headers).toEqual(['Transaction Date', 'Narration', 'Amount', 'Type']);
     expect(resolveMapping(parsed.headers)).toEqual({ date: 'Transaction Date', description: 'Narration', amount: 'Amount', type: 'Type' });
     expect(parsed.rows).toHaveLength(1);
+  });
+
+  test('does not assume a date format when slash dates are ambiguous', async () => {
+    const preview = await previewCsv({
+      originalname: 'ambiguous-dates.csv',
+      buffer: Buffer.from('Date,Description,Amount,Type\n01/02/2026,Coffee,45,expense\n'),
+    });
+    expect(preview).toMatchObject({
+      dateFormatNeeded: true,
+      dateFormatAmbiguous: true,
+      suggestedDateFormat: null,
+    });
+    expect(preview.rows[0].calendarDate).toBeNull();
+    expect(preview.rows[0].parseError).toMatch(/Ambiguous date/);
   });
 
   test('requires explicit mapping for ambiguous aliases and explicit format for slash dates', () => {
@@ -23,11 +37,15 @@ describe('CSV import helpers', () => {
     });
   });
 
-  test('fingerprint normalizes text but distinguishes separate source rows', () => {
+  test('fingerprints are stable across imports and distinguish repeated rows within one import', () => {
     const shared = { date: new Date('2026-12-01T00:00:00.000Z'), amountPaise: 4550, type: 'expense' };
     expect(transactionFingerprint({ ...shared, description: 'Coffee  Shop' })).toBe(transactionFingerprint({ ...shared, description: ' coffee shop ' }));
-    expect(transactionFingerprint({ ...shared, description: 'Coffee Shop', sourceIdentity: 'batch-a:2' }))
-      .not.toBe(transactionFingerprint({ ...shared, description: 'Coffee Shop', sourceIdentity: 'batch-a:3' }));
+    expect(transactionFingerprint({ ...shared, description: 'Coffee Shop' }))
+      .toBe(transactionFingerprint({ ...shared, description: 'Coffee Shop' }));
+    expect(transactionFingerprint({ ...shared, description: 'Coffee Shop', duplicateOrdinal: 1 }))
+      .not.toBe(transactionFingerprint({ ...shared, description: 'Coffee Shop' }));
+    expect(transactionFingerprint({ ...shared, description: 'Lunch', reference: 'UTR 1234' }))
+      .toBe(transactionFingerprint({ ...shared, description: 'Different details', reference: 'UTR1234' }));
   });
 
   test('detects semicolon/tab/pipe delimiters and supports separate Debit/Credit columns with ₹ formatting', async () => {
@@ -112,5 +130,36 @@ describe('CSV import helpers', () => {
     });
     expect(noDateOrAmountRows[0].parseError).toMatch(/date/i);
     expect(noDateOrAmountRows[0].parseError).toMatch(/amount/i);
+  });
+
+  test('preserves a valid single-row bank statement instead of routing it to receipt parsing', () => {
+    const singleStatement = [
+      'HDFC Bank - Account Statement',
+      'Date       Narration         Amount',
+      '10/12/2026 Zomato Order Dr 250.00',
+    ].join('\n');
+    const rows = selectDocumentRows(singleStatement, 0.9, 'Asia/Kolkata');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      date: '2026-12-10',
+      description: 'Zomato Order',
+      amount: 250,
+      type: 'expense',
+      parseError: null,
+    });
+
+    const receiptWithDateLine = [
+      'Campus Cafe',
+      'Tax Invoice',
+      '10/12/2026 Coffee 150.00',
+      'Total: ₹150.00',
+    ].join('\n');
+    const receiptRows = selectDocumentRows(receiptWithDateLine, 0.9, 'Asia/Kolkata');
+    expect(receiptRows).toHaveLength(1);
+    expect(receiptRows[0]).toMatchObject({
+      description: 'Campus Cafe',
+      amount: 150,
+      date: '2026-12-10',
+    });
   });
 });

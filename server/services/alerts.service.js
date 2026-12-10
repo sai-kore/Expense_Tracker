@@ -94,7 +94,7 @@ async function syncGeneratedAlerts(userId) {
     candidates.push({
       dedupeKey: `liquidity-risk:${month}`, type: 'liquidity_risk', severity: risk.runwayDays < 3 ? 'high' : 'moderate',
       title: 'Low cash runway',
-      message: `Estimated available cash covers about ${risk.runwayDays} days at the recent spending rate. Prioritize essential expenses.`,
+      message: `Estimated cash after upcoming planned bills covers about ${risk.runwayDays} days at the recent spending rate. Prioritize essential expenses.`,
       sourceRef: { kind: 'report' },
     });
   }

@@ -67,9 +67,12 @@ async function getLiquidity(userId, query = {}) {
   const month = today.slice(0, 7);
   const monthStart = monthRangeForTimezone(month, timezone).start;
   const estimate = await forecastService.estimateDailySpend(userId, timezone, month, monthStart);
-  const runwayDays = availableCashPaise === null || !estimate.sufficient || estimate.dailyPaise <= 0
+  const grossRunwayDays = availableCashPaise === null || !estimate.sufficient || estimate.dailyPaise <= 0
     ? null
     : Number((availableCashPaise / estimate.dailyPaise).toFixed(1));
+  const runwayDays = availableToSpendPaise === null || !estimate.sufficient || estimate.dailyPaise <= 0
+    ? null
+    : Number((availableToSpendPaise / estimate.dailyPaise).toFixed(1));
   let recommendation = 'proceed';
   if (actualCashPaise === null || runwayDays === null || runwayDays < 7) recommendation = 'defer';
   else if (maxSafeMonthlyInvestmentPaise === 0 || (proposedPaise !== null && proposedPaise > maxSafeMonthlyInvestmentPaise)) {
@@ -85,7 +88,7 @@ async function getLiquidity(userId, query = {}) {
     dataQuality.push('insufficient_expense_history');
     reasons.push('More expense history is needed to estimate how many days available cash may last.');
   } else if (runwayDays !== null && runwayDays < 7) {
-    reasons.push('Estimated available cash covers fewer than seven days at the recent spending rate. Prioritize essentials and review optional spending.');
+    reasons.push('Estimated cash after upcoming planned bills covers fewer than seven days at the recent spending rate. Prioritize essentials and review optional spending.');
   }
   if (actualCashPaise !== null && availableToSpendPaise === 0 && essentialPaise > 0) {
     reasons.push('Known cash is fully reserved for savings or upcoming essential expenses in this horizon.');
@@ -114,6 +117,7 @@ async function getLiquidity(userId, query = {}) {
     proposedMonthlyInvestment: proposedPaise === null ? null : paiseToRupees(proposedPaise),
     affordable,
     recommendation,
+    grossRunwayDays,
     runwayDays,
     averageDailySpend: estimate.sufficient ? paiseToRupees(Math.round(estimate.dailyPaise)) : null,
     reasons,

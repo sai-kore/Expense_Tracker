@@ -164,6 +164,67 @@ describe('transactions and CSV import API', () => {
     expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(2);
   });
 
+  test('stable transaction fingerprints block repeats across different CSV batches', async () => {
+    const { agent, userId } = await authenticatedAgent();
+    const date = `${currentMonth()}-12`;
+    const first = Buffer.from(`Date,Description,Amount,Type,Reference\n${date},Coffee Shop,45,expense,UTR-CAFE\n`);
+    const changedFile = Buffer.from(`Date,Description,Amount,Type,Category\n${date},coffee shop,45,expense,food\n`);
+
+    const firstImport = await agent.post('/api/v1/transactions/import')
+      .attach('file', first, { filename: 'first.csv', contentType: 'text/csv' })
+      .expect(201);
+    expect(firstImport.body.data).toMatchObject({ imported: 1, duplicates: 0 });
+    const second = await agent.post('/api/v1/transactions/import')
+      .attach('file', changedFile, { filename: 'second.csv', contentType: 'text/csv' })
+      .expect(201);
+
+    expect(second.body.data).toMatchObject({ imported: 0, duplicates: 1, failed: 0 });
+    expect(await Transaction.countDocuments({ userId, source: 'csv' })).toBe(1);
+  });
+
+  test('wizard confirmation rechecks duplicates and ignores the client duplicate count', async () => {
+    const { agent, userId } = await authenticatedAgent();
+    const date = `${currentMonth()}-06`;
+    await Transaction.create({
+      userId,
+      description: 'Repeated bank payment',
+      amountPaise: 25000,
+      type: 'expense',
+      category: 'food',
+      date: new Date(`${date}T12:00:00.000Z`),
+      source: 'manual',
+      reference: 'UTR-ONE',
+    });
+
+    const confirmed = await agent.post('/api/v1/transactions/import/confirm').send({
+      source: 'csv',
+      skippedDuplicates: 500,
+      items: [{
+        date: `${date.slice(0, 7)}-${date.slice(-2)}`,
+        description: 'Changed client description',
+        amount: 999,
+        type: 'income',
+        reference: 'utr one',
+      }],
+    }).expect(201);
+    expect(confirmed.body.data).toMatchObject({ imported: 0, duplicates: 1, failed: 0 });
+    expect(await Transaction.countDocuments({ userId })).toBe(1);
+  });
+
+  test('wizard confirmation rejects ambiguous CSV dates without a selected format', async () => {
+    const { agent } = await authenticatedAgent();
+    await agent.post('/api/v1/transactions/import/confirm').send({
+      source: 'csv',
+      items: [{
+        date: '2026-02-01',
+        rawDate: '01/02/2026',
+        description: 'Coffee',
+        amount: 45,
+        type: 'expense',
+      }],
+    }).expect(422);
+  });
+
   test('applies configured round-ups to newly imported same-day expenses within safety limits', async () => {
     const { agent, userId } = await authenticatedAgent();
     const today = localToday();

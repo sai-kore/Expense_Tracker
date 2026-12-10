@@ -70,6 +70,7 @@ describe('Stage 9 health, liquidity, alerts, and what-if', () => {
     const affordable = await agent.get('/api/v1/risk/liquidity?proposedMonthlyInvestment=1500&horizonDays=30').expect(200);
     expect(affordable.body.data).toMatchObject({ actualCash: 2000, upcomingEssentialExpenses: 500, availableToSpend: 1500, emergencyTarget: 500, proposedMonthlyInvestment: 1500, affordable: false });
     expect(affordable.body.data.runwayDays).toBeGreaterThan(0);
+    expect(affordable.body.data.grossRunwayDays).toBeGreaterThan(affordable.body.data.runwayDays);
     const tooLarge = await agent.get('/api/v1/risk/liquidity?proposedMonthlyInvestment=1500.01').expect(200);
     expect(tooLarge.body.data.affordable).toBe(false);
     await agent.get('/api/v1/risk/liquidity?horizonDays=91').expect(422);

@@ -10,6 +10,7 @@ const { annotateDuplicates } = require('./dedup.service');
 const { parseCsvEventDate, cleanMoneyText } = require('./csv.service');
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const MAX_OCR_PAGES = 20;
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_PDF_EXTS = new Set(['.pdf']);
 
@@ -244,6 +245,27 @@ function parsePdfStatementLines(text, timezone = DEFAULT_TIMEZONE) {
   return rows;
 }
 
+function hasStatementStructure(text) {
+  return /\b(?:account\s+statement|bank\s+statement|statement\s+of\s+account|statement\s+period|opening\s+balance|closing\s+balance|available\s+balance|ledger\s+balance|narration|particulars|withdrawal|deposit|debit|credit|ifsc|account\s*no|a\/c\s*no|transaction\s+history)\b/i.test(text);
+}
+
+function hasReceiptStructure(text) {
+  return /\b(?:tax\s*invoice|cash\s*memo|payment\s*receipt|receipt|gstin|cgst|sgst|igst|subtotal|grand\s*total|net\s*amount|total\s*amount|amount\s*paid|bill\s*total|\btotal\b)\b/i.test(text);
+}
+
+function selectDocumentRows(text, ocrConfidence = 0.85, timezone = DEFAULT_TIMEZONE) {
+  const statementRows = parsePdfStatementLines(text, timezone);
+  if (statementRows.length >= 2) {
+    return statementRows;
+  }
+  if (statementRows.length === 1) {
+    if (hasStatementStructure(text) || !hasReceiptStructure(text)) {
+      return statementRows;
+    }
+  }
+  return parseReceiptText(text, ocrConfidence, timezone);
+}
+
 async function extractDocument(userId, file) {
   const kind = detectFileKind(file);
   const profile = userId ? await Profile.findOne({ userId }).select('timezone').lean() : null;
@@ -254,6 +276,7 @@ async function extractDocument(userId, file) {
   let ocrConfidence = 0.9;
   let extractionMethod = 'pdf_text';
   let rows = [];
+  let ocrPagesProcessed = null;
 
   if (kind === 'image') {
     extractionMethod = 'image_ocr';
@@ -273,8 +296,9 @@ async function extractDocument(userId, file) {
       text = parsed?.text || '';
       if (text.trim().length < 30) {
         extractionMethod = 'pdf_ocr_fallback';
-        const screenshot = await parser.getScreenshot({ first: 3 });
+        const screenshot = await parser.getScreenshot({ first: MAX_OCR_PAGES });
         const pages = screenshot?.pages || [];
+        ocrPagesProcessed = pages.length;
         const ocrTexts = [];
         let confSum = 0;
         for (const page of pages) {
@@ -297,8 +321,7 @@ async function extractDocument(userId, file) {
       await parser.destroy().catch(() => {});
     }
 
-    const statementRows = parsePdfStatementLines(text, timezone);
-    rows = statementRows.length >= 2 ? statementRows : parseReceiptText(text, ocrConfidence, timezone);
+    rows = selectDocumentRows(text, ocrConfidence, timezone);
   }
 
   const annotatedRows = userId
@@ -309,6 +332,8 @@ async function extractDocument(userId, file) {
     source: kind === 'image' ? 'ocr' : 'pdf',
     originalFilename,
     extractionMethod,
+    ocrPagesProcessed,
+    ocrPageLimit: extractionMethod === 'pdf_ocr_fallback' ? MAX_OCR_PAGES : null,
     ocrConfidence: Number(ocrConfidence.toFixed(2)),
     rawTextPreview: text.trim().slice(0, 600),
     isDraft: true,
@@ -322,7 +347,9 @@ module.exports = {
   preprocessImageForOcr,
   parseReceiptText,
   parsePdfStatementLines,
+  selectDocumentRows,
   extractDateFromText,
   extractAmountFromReceiptText,
   MAX_DOC_BYTES,
+  MAX_OCR_PAGES,
 };

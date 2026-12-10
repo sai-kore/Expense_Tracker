@@ -33,6 +33,7 @@ export default function SmartImportWizard({ onImportComplete }) {
   const [sampleRows, setSampleRows] = useState([]);
   const [delimiter, setDelimiter] = useState(',');
   const [dateFormat, setDateFormat] = useState('');
+  const [dateFormatAmbiguous, setDateFormatAmbiguous] = useState(false);
   const [mapping, setMapping] = useState({});
   const [mappingIssues, setMappingIssues] = useState([]);
 
@@ -57,6 +58,7 @@ export default function SmartImportWizard({ onImportComplete }) {
     setSampleRows([]);
     setDelimiter(',');
     setDateFormat('');
+    setDateFormatAmbiguous(false);
     setMapping({});
     setMappingIssues([]);
     setExtractionMeta(null);
@@ -107,6 +109,7 @@ export default function SmartImportWizard({ onImportComplete }) {
         setSampleRows(preview.sampleRows || []);
         setDelimiter(preview.delimiter || ',');
         setDateFormat(preview.suggestedDateFormat || '');
+        setDateFormatAmbiguous(Boolean(preview.dateFormatAmbiguous));
         setMapping(preview.detectedMapping || {});
         setMappingIssues(preview.mappingIssues || []);
         setRows(hydrateReviewRows(preview.rows));
@@ -118,6 +121,8 @@ export default function SmartImportWizard({ onImportComplete }) {
         setExtractionMeta({
           method: extracted.extractionMethod,
           confidence: extracted.ocrConfidence,
+          ocrPagesProcessed: extracted.ocrPagesProcessed,
+          ocrPageLimit: extracted.ocrPageLimit,
           rawTextPreview: extracted.rawTextPreview,
           isDraft: true,
         });
@@ -141,6 +146,7 @@ export default function SmartImportWizard({ onImportComplete }) {
       setSampleRows(preview.sampleRows || []);
       setMapping(preview.detectedMapping || mapping);
       setMappingIssues(preview.mappingIssues || []);
+      setDateFormatAmbiguous(Boolean(preview.dateFormatAmbiguous));
       setRows(hydrateReviewRows(preview.rows));
       if (preview.mappingIssues && preview.mappingIssues.length > 0) {
         setError(preview.mappingIssues[0].message);
@@ -193,10 +199,10 @@ export default function SmartImportWizard({ onImportComplete }) {
         source: sourceKind,
         originalFilename: file?.name || `import.${sourceKind}`,
         dateFormat: dateFormat || undefined,
-        skippedDuplicates: summary.skippedDups,
         items: confirmedItems.map((r) => ({
           rowNumber: r.rowNumber,
           date: r.date,
+          rawDate: r.rawDate,
           description: r.description.trim(),
           amount: Number(r.amount),
           type: r.type,
@@ -321,6 +327,12 @@ export default function SmartImportWizard({ onImportComplete }) {
             </div>
           </div>
 
+          {dateFormatAmbiguous && !dateFormat && (
+            <div role="alert" style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 8, background: '#fef6e0', color: '#8a5a00', fontSize: 12 }}>
+              One or more dates can be read as either day/month or month/day. Choose the statement’s date format before reviewing or importing.
+            </div>
+          )}
+
           {mappingIssues.length > 0 && (
             <div style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 8, background: '#fef6e0', color: '#8a5a00', fontSize: 12 }}>
               {mappingIssues.map((issue, idx) => <div key={idx}>{issue.message}</div>)}
@@ -392,6 +404,11 @@ export default function SmartImportWizard({ onImportComplete }) {
               <p style={{ margin: '6px 0 0', color: 'var(--muted)' }}>
                 Verify the extracted merchant, amount, date, and transaction direction before saving.
               </p>
+              {extractionMeta.method === 'pdf_ocr_fallback' && (
+                <p style={{ margin: '6px 0 0', color: '#8a5a00' }}>
+                  OCR processed {extractionMeta.ocrPagesProcessed} page(s), up to a maximum of {extractionMeta.ocrPageLimit}. Only the first {extractionMeta.ocrPageLimit} pages are included if the PDF is longer.
+                </p>
+              )}
               {showRawText && extractionMeta.rawTextPreview && (
                 <pre style={{ marginTop: 8, padding: 8, background: '#fff', borderRadius: 6, fontSize: 11, maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
                   {extractionMeta.rawTextPreview}
