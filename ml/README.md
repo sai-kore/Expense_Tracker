@@ -185,10 +185,10 @@ claims. Artifact:
 | Task | Selected model | Baseline | Test result | Summary |
 | --- | --- | --- | --- | --- |
 | Discretionary forecast | Random Forest | 90-day trailing average | MAE ₹169.04/day vs ₹189.33/day | Synthetic test MAE improved 10.7% |
-| Spending anomalies | Isolation Forest | Median/MAD rule | Precision 0.3045, recall 0.3088, FPR 0.64% vs precision 0.3051, recall 0.1263, FPR 0.26% | Higher recall and F1, with more false positives |
+| Spending anomalies | Isolation Forest | Median/MAD rule | Precision 0.8333, recall 0.0702, FPR 0.01% vs precision 0.4737, recall 0.0947, FPR 0.10% | Precision-first threshold selection cuts false positives |
 
-For the anomaly result, the Isolation Forest produced 201 false positives among
-31,418 normal examples; the median/MAD baseline produced 82. The false-positive
+For the anomaly result, the Isolation Forest produced 4 false positives among
+31,418 normal examples; the median/MAD baseline produced 30. The false-positive
 rate is `FP / (FP + TN)`. Both comparisons use generated transactions and
 held-out synthetic users. They do not establish performance on real students
 or real bank data; these scores must not be described as real-world accuracy.

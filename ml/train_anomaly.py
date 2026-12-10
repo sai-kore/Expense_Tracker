@@ -28,10 +28,21 @@ except ImportError:  # Support `python ml/train_anomaly.py` from project root.
     from anomaly_detector import median_mad_prediction  # type: ignore[no-redef]
 
 SEED = 20261208
-CONTAMINATION_CANDIDATES = (0.0025, 0.005, 0.01, 0.02, 0.04, 0.08)
+CONTAMINATION_CANDIDATES = (0.0005, 0.001, 0.002, 0.0025, 0.005, 0.01, 0.02, 0.04)
 RULE_Z_CANDIDATES = (2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 8.0)
 N_ESTIMATORS_CANDIDATES = (100, 200)
 MAX_SAMPLES_CANDIDATES = (128, 256)
+MIN_RECALL_FOR_PRECISION_SELECTION = 0.05
+
+
+def precision_first_score(metrics: dict[str, Any], min_recall: float = MIN_RECALL_FOR_PRECISION_SELECTION) -> tuple[bool, float, float, float]:
+    """Rank candidates by precision first (with a minimum recall floor) to reduce false positives."""
+    return (
+        float(metrics['recall']) >= min_recall,
+        float(metrics['precision']),
+        -float(metrics['false_positive_rate']),
+        float(metrics['f1']),
+    )
 
 
 def load_samples(path: Path) -> list[dict[str, Any]]:
@@ -139,11 +150,15 @@ def main() -> None:
                         'feature_names': feature_names,
                         'metrics': binary_metrics(y_validation, predictions),
                     })
-    # Validation selection; exact ties prefer fewer trees/smaller samples and
-    # fewer flagged events. Test labels are not consulted here.
+    # Precision-first validation selection (subject to minimum recall floor);
+    # exact ties prefer fewer trees/smaller samples and fewer flagged events.
+    # Test labels are not consulted here.
     selected_if = max(if_candidates, key=lambda row: (
-        row['metrics']['f1'], row['metrics']['precision'], -row['contamination'],
-        -len(row['feature_names']), -row['n_estimators'], -row['max_samples'],
+        *precision_first_score(row['metrics']),
+        -row['contamination'],
+        -len(row['feature_names']),
+        -row['n_estimators'],
+        -row['max_samples'],
     ))
     model = selected_if['model']
     scaler = selected_if['scaler']
@@ -157,15 +172,18 @@ def main() -> None:
         ], dtype=np.int8)
         rule_candidates.append({'setting': z_threshold, 'metrics': binary_metrics(y_validation, predictions)})
     selected_rule = max(rule_candidates, key=lambda row: (
-        row['metrics']['f1'], row['metrics']['precision'], row['setting'],
+        *precision_first_score(row['metrics']),
+        row['setting'],
     ))
 
-    print('VALIDATION SELECTION (test split not used for these choices)')
+    print('VALIDATION SELECTION (precision-first objective; test split not used for these choices)')
     for feature_names in feature_sets:
         candidates = [row for row in if_candidates if row['feature_names'] == feature_names]
         best = max(candidates, key=lambda row: (
-            row['metrics']['f1'], row['metrics']['precision'], -row['contamination'],
-            -row['n_estimators'], -row['max_samples'],
+            *precision_first_score(row['metrics']),
+            -row['contamination'],
+            -row['n_estimators'],
+            -row['max_samples'],
         ))
         print(f'features={len(feature_names)} f1={best["metrics"]["f1"]:.4f} '
               f'precision={best["metrics"]["precision"]:.4f} recall={best["metrics"]["recall"]:.4f} '

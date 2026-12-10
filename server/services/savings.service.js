@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const SavingsGoal = require('../models/SavingsGoal');
 const SavingsRule = require('../models/SavingsRule');
 const SavingsEntry = require('../models/SavingsEntry');
+const SavingsAutomationLog = require('../models/SavingsAutomationLog');
 const Transaction = require('../models/Transaction');
 const Profile = require('../models/Profile');
 const expensesService = require('./expenses.service');
@@ -24,6 +25,67 @@ const DEFAULT_RULES = Object.freeze({
 });
 const ROUND_UP_STEPS_PAISE = new Set([100, 500, 1000, 5000, 10000]);
 const mutationQueues = new Map();
+
+const AUTOMATION_REASON_MESSAGES = Object.freeze({
+  allocated: 'All safety guardrails passed and funds were earmarked to your goal.',
+  goal_not_configured: 'No active automation goal is selected in your savings rules.',
+  no_active_goal: 'The configured automation goal is not active.',
+  goal_target_near: 'The allocation would exceed the remaining target on your automation goal.',
+  outside_recent_window: 'Transaction is outside the 7-day window eligible for automatic round-ups.',
+  daily_limit: 'Daily automated savings limit has been reached.',
+  daily_savings_limit: 'Daily automated savings limit has been reached.',
+  monthly_limit: 'Monthly automated savings limit has been reached.',
+  monthly_savings_limit: 'Monthly automated savings limit has been reached.',
+  opening_balance_missing: 'Set an opening balance so safety guardrails can verify available cash.',
+  opening_balance_required: 'Set an opening balance so safety guardrails can verify available cash.',
+  insufficient_available_cash: 'Available cash after essential bills and risk reserves is too low for this allocation.',
+  goal_target_exceeded: 'Allocation would exceed the goal target.',
+  goal_not_active: 'The configured automation goal is not active.',
+  insufficient_history: 'At least 7 expense records in the preceding 30 days are needed to verify a low-spend streak.',
+  not_qualified: 'Spending during the streak window exceeded half of your 30-day daily average.',
+  weekly_contribution_disabled: 'Weekly contribution rule is currently disabled.',
+});
+
+function automationReasonMessage(code) {
+  return AUTOMATION_REASON_MESSAGES[code] || `Automation evaluation: ${String(code || 'unknown').replace(/_/g, ' ')}.`;
+}
+
+async function captureSafetySnapshot(userId, timezone, rule) {
+  if (mongoose.connection.readyState !== 1) return undefined;
+  try {
+    const today = localDateString(new Date(), timezone);
+    const dayRange = dateRangeForLocalDay(today, timezone);
+    const monthRange = monthRangeForTimezone(today.slice(0, 7), timezone);
+    const [liquidity, dailyUsedPaise, monthlyUsedPaise] = await Promise.all([
+      riskService.getLiquidity(userId, { horizonDays: 30 }),
+      automatedNetAllocatedInRange(userId, dayRange.start, dayRange.endExclusive),
+      automatedNetAllocatedInRange(userId, monthRange.start, monthRange.endExclusive),
+    ]);
+    return {
+      actualCashPaise: liquidity.actualCash === null ? null : rupeesToPaise(liquidity.actualCash, { allowZero: true }),
+      reservedSavingsPaise: rupeesToPaise(liquidity.reservedSavings || 0, { allowZero: true }),
+      upcomingEssentialPaise: rupeesToPaise(liquidity.upcomingEssentialExpenses || 0, { allowZero: true }),
+      maxSafePaise: liquidity.maxSafeMonthlyInvestment === null ? null : rupeesToPaise(liquidity.maxSafeMonthlyInvestment, { allowZero: true }),
+      dailyUsedPaise,
+      dailyLimitPaise: rule?.dailySavingsLimitPaise ?? 10000,
+      monthlyUsedPaise,
+      monthlyLimitPaise: rule?.monthlySavingsLimitPaise ?? 300000,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function recordAutomationLog(payload) {
+  if (mongoose.connection.readyState !== 1) return;
+  try {
+    if (typeof SavingsAutomationLog?.create === 'function') {
+      await SavingsAutomationLog.create(payload);
+    }
+  } catch {
+    // Logging must never block savings or transaction flows.
+  }
+}
 
 // Serialize balance-sensitive writes per user within this API process. MongoDB's unique indexes
 // remain the final guard for duplicate idempotency keys and duplicate transaction round-ups.
@@ -294,7 +356,14 @@ async function autoRoundUpForTransaction(userId, transaction) {
   const stepPaise = rule.roundUpToPaise;
   const amountPaise = (stepPaise - (transaction.amountPaise % stepPaise)) % stepPaise;
   if (!amountPaise) return { status: 'not_needed', amount: 0 };
-  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured' };
+  if (!rule.automationGoalId) {
+    await recordAutomationLog({
+      userId, ruleType: 'round_up', status: 'skipped', reasonCode: 'goal_not_configured',
+      reasonMessage: automationReasonMessage('goal_not_configured'), attemptedAmountPaise: amountPaise,
+      triggerTransactionId: transaction._id,
+    });
+    return { status: 'skipped', reason: 'goal_not_configured' };
+  }
   return withUserLock(userId, async () => {
     const existingEntries = await SavingsEntry.find({ userId, triggerTransactionId: transaction._id })
       .select('_id kind source amountPaise reversedEntryId').lean();
@@ -308,26 +377,58 @@ async function autoRoundUpForTransaction(userId, transaction) {
       return { status: 'already_allocated', amount: paiseToRupees(activeRoundUp.amountPaise) };
     }
     const roundUpRevision = existingEntries.filter((entry) => entry.kind === 'allocation' && entry.source === 'round_up').length;
-    const goal = await SavingsGoal.findOne({ _id: rule.automationGoalId, userId, status: 'active' });
-    if (!goal) return { status: 'skipped', reason: 'no_active_goal' };
-    const currentSavedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
-    if (amountPaise > goal.targetAmountPaise - currentSavedPaise) return { status: 'skipped', reason: 'goal_target_near' };
     const { timezone } = await userContext(userId);
+    const logRoundUp = async (status, reasonCode, extra = {}) => {
+      const safetySnapshot = await captureSafetySnapshot(userId, timezone, rule);
+      await recordAutomationLog({
+        userId, ruleType: 'round_up', status, reasonCode,
+        reasonMessage: automationReasonMessage(reasonCode),
+        attemptedAmountPaise: amountPaise,
+        allocatedAmountPaise: status === 'allowed' ? amountPaise : 0,
+        goalId: rule.automationGoalId,
+        triggerTransactionId: transaction._id,
+        safetySnapshot,
+        ...extra,
+      });
+    };
+    const goal = await SavingsGoal.findOne({ _id: rule.automationGoalId, userId, status: 'active' });
+    if (!goal) {
+      await logRoundUp('skipped', 'no_active_goal');
+      return { status: 'skipped', reason: 'no_active_goal' };
+    }
+    const currentSavedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+    if (amountPaise > goal.targetAmountPaise - currentSavedPaise) {
+      await logRoundUp('skipped', 'goal_target_near', { goalName: goal.name });
+      return { status: 'skipped', reason: 'goal_target_near' };
+    }
     const today = localDateString(new Date(), timezone);
     const transactionDay = localDateString(new Date(transaction.date), timezone);
     const earliestEligibleDay = expensesService.addDays(today, -7);
-    if (transactionDay < earliestEligibleDay || transactionDay > today) return { status: 'skipped', reason: 'outside_recent_window' };
+    if (transactionDay < earliestEligibleDay || transactionDay > today) {
+      await logRoundUp('skipped', 'outside_recent_window', { goalName: goal.name });
+      return { status: 'skipped', reason: 'outside_recent_window' };
+    }
     try {
       await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule);
       await assertAutomatedMonthlyLimit(userId, timezone, amountPaise, rule);
     } catch (err) {
-      if (err.code === 'DAILY_SAVINGS_LIMIT') return { status: 'skipped', reason: 'daily_limit' };
-      if (err.code === 'MONTHLY_SAVINGS_LIMIT') return { status: 'skipped', reason: 'monthly_limit' };
+      if (err.code === 'DAILY_SAVINGS_LIMIT') {
+        await logRoundUp('skipped', 'daily_limit', { goalName: goal.name });
+        return { status: 'skipped', reason: 'daily_limit' };
+      }
+      if (err.code === 'MONTHLY_SAVINGS_LIMIT') {
+        await logRoundUp('skipped', 'monthly_limit', { goalName: goal.name });
+        return { status: 'skipped', reason: 'monthly_limit' };
+      }
       throw err;
     }
     const safelyAvailablePaise = await safelyAvailableForAutomationPaise(userId);
-    if (safelyAvailablePaise === null) return { status: 'skipped', reason: 'opening_balance_missing' };
+    if (safelyAvailablePaise === null) {
+      await logRoundUp('skipped', 'opening_balance_missing', { goalName: goal.name });
+      return { status: 'skipped', reason: 'opening_balance_missing' };
+    }
     if (amountPaise > safelyAvailablePaise) {
+      await logRoundUp('skipped', 'insufficient_available_cash', { goalName: goal.name });
       return { status: 'skipped', reason: 'insufficient_available_cash' };
     }
     let entry;
@@ -342,6 +443,7 @@ async function autoRoundUpForTransaction(userId, transaction) {
     }
     const nextSavedPaise = currentSavedPaise + amountPaise;
     if (nextSavedPaise >= goal.targetAmountPaise) { goal.status = 'completed'; await goal.save(); }
+    await logRoundUp('allowed', 'allocated', { goalName: goal.name, entryId: entry._id });
     return { status: 'allocated', amount: paiseToRupees(amountPaise), goalName: goal.name, entryId: String(entry._id) };
   });
 }
@@ -406,11 +508,28 @@ async function runDailyLowSpendCheck(userId) {
   const { timezone } = await userContext(userId);
   const today = localDateString(new Date(), timezone);
   const idempotencyKey = `auto-low-spend:${today}`;
+  const rewardPaise = rule.lowSpendRewardPaise || 2000;
   const recordEvaluation = async (result) => {
     const evaluatedAt = new Date();
     await SavingsRule.updateOne({ _id: rule._id }, {
       $set: { lastEvaluatedAt: evaluatedAt, lastEvaluatedDate: today, lastEvaluationStatus: result.status },
     });
+    if (['allocated', 'skipped', 'insufficient_history', 'not_qualified'].includes(result.status)) {
+      const reasonCode = result.status === 'allocated' ? 'allocated' : (result.reason || result.status);
+      const safetySnapshot = await captureSafetySnapshot(userId, timezone, rule);
+      await recordAutomationLog({
+        userId,
+        ruleType: 'low_spend_streak',
+        status: result.status === 'allocated' ? 'allowed' : 'skipped',
+        reasonCode,
+        reasonMessage: automationReasonMessage(reasonCode),
+        attemptedAmountPaise: rewardPaise,
+        allocatedAmountPaise: result.status === 'allocated' ? rewardPaise : 0,
+        ...(rule.automationGoalId ? { goalId: rule.automationGoalId } : {}),
+        ...(result.entryId ? { entryId: result.entryId } : {}),
+        safetySnapshot,
+      });
+    }
     return { ...result, evaluatedAt: evaluatedAt.toISOString(), evaluatedDate: today };
   };
   if (rule.lastEvaluatedDate === today) {
@@ -463,7 +582,16 @@ async function runWeeklySavingsCheck(userId) {
       weekStart,
     };
   }
-  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured', weekStart };
+  if (!rule.automationGoalId) {
+    const safetySnapshot = await captureSafetySnapshot(userId, timezone, rule);
+    await recordAutomationLog({
+      userId, ruleType: 'weekly_contribution', status: 'skipped', reasonCode: 'goal_not_configured',
+      reasonMessage: automationReasonMessage('goal_not_configured'),
+      attemptedAmountPaise: rule.weeklyContributionAmountPaise || 0,
+      safetySnapshot,
+    });
+    return { status: 'skipped', reason: 'goal_not_configured', weekStart };
+  }
   try {
     const allocation = await createAllocation(userId, {
       goalId: String(rule.automationGoalId),
@@ -471,6 +599,17 @@ async function runWeeklySavingsCheck(userId) {
       source: 'weekly_contribution',
       idempotencyKey,
       note: `Weekly savings contribution for the week of ${weekStart}`,
+    });
+    const safetySnapshot = await captureSafetySnapshot(userId, timezone, rule);
+    await recordAutomationLog({
+      userId, ruleType: 'weekly_contribution', status: 'allowed', reasonCode: 'allocated',
+      reasonMessage: automationReasonMessage('allocated'),
+      attemptedAmountPaise: rule.weeklyContributionAmountPaise,
+      allocatedAmountPaise: rule.weeklyContributionAmountPaise,
+      goalId: rule.automationGoalId,
+      goalName: allocation.goal?.name,
+      entryId: allocation.entry.id,
+      safetySnapshot,
     });
     return {
       status: 'allocated',
@@ -487,7 +626,16 @@ async function runWeeklySavingsCheck(userId) {
       return { status: 'already_allocated', weekStart };
     }
     if (['DAILY_SAVINGS_LIMIT', 'MONTHLY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE', 'WEEKLY_CONTRIBUTION_DISABLED'].includes(err.code)) {
-      return { status: 'skipped', reason: err.code.toLowerCase(), weekStart };
+      const reasonCode = err.code.toLowerCase();
+      const safetySnapshot = await captureSafetySnapshot(userId, timezone, rule);
+      await recordAutomationLog({
+        userId, ruleType: 'weekly_contribution', status: 'skipped', reasonCode,
+        reasonMessage: automationReasonMessage(reasonCode),
+        attemptedAmountPaise: rule.weeklyContributionAmountPaise,
+        goalId: rule.automationGoalId,
+        safetySnapshot,
+      });
+      return { status: 'skipped', reason: reasonCode, weekStart };
     }
     throw err;
   }
@@ -688,12 +836,166 @@ async function reverseSavingsForTransaction(userId, transactionId, reason = 'Sou
   });
 }
 
+function evaluateRuleReadiness({
+  enabled,
+  sampleAmountPaise,
+  hasActiveGoal,
+  goalRemainingPaise,
+  dailyRemainingPaise,
+  monthlyRemainingPaise,
+  maxSafePaise,
+}) {
+  if (!enabled) {
+    return { status: 'disabled', blockerCode: null, blockerMessage: 'Rule is paused.' };
+  }
+  if (!hasActiveGoal) {
+    return { status: 'blocked', blockerCode: 'no_active_goal', blockerMessage: automationReasonMessage('no_active_goal') };
+  }
+  if (maxSafePaise === null) {
+    return { status: 'blocked', blockerCode: 'opening_balance_missing', blockerMessage: automationReasonMessage('opening_balance_missing') };
+  }
+  if (sampleAmountPaise > goalRemainingPaise) {
+    return { status: 'blocked', blockerCode: 'goal_target_near', blockerMessage: automationReasonMessage('goal_target_near') };
+  }
+  if (sampleAmountPaise > dailyRemainingPaise) {
+    return { status: 'blocked', blockerCode: 'daily_limit', blockerMessage: automationReasonMessage('daily_limit') };
+  }
+  if (sampleAmountPaise > monthlyRemainingPaise) {
+    return { status: 'blocked', blockerCode: 'monthly_limit', blockerMessage: automationReasonMessage('monthly_limit') };
+  }
+  if (sampleAmountPaise > maxSafePaise) {
+    return { status: 'blocked', blockerCode: 'insufficient_available_cash', blockerMessage: automationReasonMessage('insufficient_available_cash') };
+  }
+  return { status: 'ready', blockerCode: null, blockerMessage: 'All safety checks currently pass.' };
+}
+
+function automationLogDto(log) {
+  return {
+    id: String(log._id),
+    ruleType: log.ruleType,
+    status: log.status,
+    reasonCode: log.reasonCode,
+    reasonMessage: log.reasonMessage,
+    attemptedAmount: paiseToRupees(log.attemptedAmountPaise || 0),
+    allocatedAmount: paiseToRupees(log.allocatedAmountPaise || 0),
+    ...(log.goalId ? { goalId: String(log.goalId) } : {}),
+    ...(log.goalName ? { goalName: log.goalName } : {}),
+    ...(log.triggerTransactionId ? { transactionId: String(log.triggerTransactionId) } : {}),
+    ...(log.entryId ? { entryId: String(log.entryId) } : {}),
+    safetySnapshot: log.safetySnapshot ? {
+      actualCash: log.safetySnapshot.actualCashPaise === null ? null : paiseToRupees(log.safetySnapshot.actualCashPaise),
+      reservedSavings: paiseToRupees(log.safetySnapshot.reservedSavingsPaise || 0),
+      upcomingEssentialExpenses: paiseToRupees(log.safetySnapshot.upcomingEssentialPaise || 0),
+      maxSafeForAutomation: log.safetySnapshot.maxSafePaise === null ? null : paiseToRupees(log.safetySnapshot.maxSafePaise),
+      dailyUsed: paiseToRupees(log.safetySnapshot.dailyUsedPaise || 0),
+      dailyLimit: paiseToRupees(log.safetySnapshot.dailyLimitPaise || 0),
+      monthlyUsed: paiseToRupees(log.safetySnapshot.monthlyUsedPaise || 0),
+      monthlyLimit: paiseToRupees(log.safetySnapshot.monthlyLimitPaise || 0),
+    } : null,
+    evaluatedAt: new Date(log.evaluatedAt).toISOString(),
+  };
+}
+
+async function getAutomationSafetyDashboard(userId, query = {}) {
+  const { timezone } = await userContext(userId);
+  const today = localDateString(new Date(), timezone);
+  const dayRange = dateRangeForLocalDay(today, timezone);
+  const monthRange = monthRangeForTimezone(today.slice(0, 7), timezone);
+  const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
+  const filter = { userId };
+  if (query.status) filter.status = query.status;
+  if (query.ruleType) filter.ruleType = query.ruleType;
+
+  const [rule, liquidity, dailyUsedPaise, monthlyUsedPaise, logs, allowedCount, skippedCount] = await Promise.all([
+    SavingsRule.findOne({ userId }).lean(),
+    riskService.getLiquidity(userId, { horizonDays: 30 }),
+    automatedNetAllocatedInRange(userId, dayRange.start, dayRange.endExclusive),
+    automatedNetAllocatedInRange(userId, monthRange.start, monthRange.endExclusive),
+    SavingsAutomationLog.find(filter).sort({ evaluatedAt: -1, _id: -1 }).limit(limit).lean(),
+    SavingsAutomationLog.countDocuments({ userId, status: 'allowed' }),
+    SavingsAutomationLog.countDocuments({ userId, status: 'skipped' }),
+  ]);
+
+  const dailyLimitPaise = rule?.dailySavingsLimitPaise ?? 10000;
+  const monthlyLimitPaise = rule?.monthlySavingsLimitPaise ?? 300000;
+  const dailyRemainingPaise = Math.max(0, dailyLimitPaise - dailyUsedPaise);
+  const monthlyRemainingPaise = Math.max(0, monthlyLimitPaise - monthlyUsedPaise);
+  const maxSafePaise = liquidity.maxSafeMonthlyInvestment === null
+    ? null
+    : rupeesToPaise(liquidity.maxSafeMonthlyInvestment, { allowZero: true });
+
+  let activeGoal = null;
+  let goalRemainingPaise = 0;
+  if (rule?.automationGoalId) {
+    const goal = await SavingsGoal.findOne({ _id: rule.automationGoalId, userId, status: 'active' }).lean();
+    if (goal) {
+      const savedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
+      goalRemainingPaise = Math.max(0, goal.targetAmountPaise - savedPaise);
+      activeGoal = goalDto(goal, savedPaise);
+    }
+  }
+
+  const common = {
+    hasActiveGoal: Boolean(activeGoal),
+    goalRemainingPaise,
+    dailyRemainingPaise,
+    monthlyRemainingPaise,
+    maxSafePaise,
+  };
+
+  const ruleReadiness = {
+    roundUp: evaluateRuleReadiness({
+      ...common,
+      enabled: Boolean(rule?.roundUpEnabled),
+      sampleAmountPaise: 100,
+    }),
+    lowSpendStreak: evaluateRuleReadiness({
+      ...common,
+      enabled: Boolean(rule?.lowSpendStreakEnabled),
+      sampleAmountPaise: rule?.lowSpendRewardPaise ?? 2000,
+    }),
+    weeklyContribution: evaluateRuleReadiness({
+      ...common,
+      enabled: Boolean(rule?.weeklyContributionEnabled),
+      sampleAmountPaise: rule?.weeklyContributionAmountPaise ?? 10000,
+    }),
+  };
+
+  return {
+    asOf: new Date().toISOString(),
+    guardrails: {
+      actualCash: liquidity.actualCash,
+      reservedSavings: liquidity.reservedSavings,
+      upcomingEssentialExpenses: liquidity.upcomingEssentialExpenses,
+      requiredLiquidityReserve: liquidity.requiredLiquidityReserve,
+      maxSafeForAutomation: liquidity.maxSafeMonthlyInvestment,
+      dailyLimit: paiseToRupees(dailyLimitPaise),
+      dailyUsed: paiseToRupees(dailyUsedPaise),
+      dailyRemaining: paiseToRupees(dailyRemainingPaise),
+      monthlyLimit: paiseToRupees(monthlyLimitPaise),
+      monthlyUsed: paiseToRupees(monthlyUsedPaise),
+      monthlyRemaining: paiseToRupees(monthlyRemainingPaise),
+    },
+    activeGoal,
+    ruleReadiness,
+    summary: {
+      allowedCount,
+      skippedCount,
+      totalEvaluated: allowedCount + skippedCount,
+    },
+    logs: logs.map(automationLogDto),
+  };
+}
+
 module.exports = {
   getOverview, listGoals, createGoal, updateGoal, deleteGoal,
   getRules, putRules, createAllocation, releaseSavings, listEntries, getEntry,
   autoRoundUpForTransaction, reverseSavingsForTransaction, runDailyLowSpendCheck, runWeeklySavingsCheck,
   runScheduledLowSpendChecks,
   weeklyContributionPeriod,
+  getAutomationSafetyDashboard,
+  evaluateRuleReadiness,
+  automationReasonMessage,
   // Used by tests and future rule-trigger workflows.
   DEFAULT_RULES,
 };

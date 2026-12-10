@@ -19,6 +19,10 @@ const forecast = async (req, res, next) => {
   try { return sendSuccess(res, await analyticsService.forecast(req.user.id, req.query.month)); }
   catch (err) { return next(err); }
 };
+const cashFlowTimeline = async (req, res, next) => {
+  try { return sendSuccess(res, await analyticsService.cashFlowTimeline(req.user.id, req.query.month)); }
+  catch (err) { return next(err); }
+};
 const anomalies = async (req, res, next) => {
   try {
     const result = await anomalyService.findAnomalies(req.user.id, req.query);
@@ -36,9 +40,13 @@ const spendingIntent = async (req, res, next) => {
   try { return sendSuccess(res, await analyticsService.spendingIntentSummary(req.user.id, req.query.month)); }
   catch (err) { return next(err); }
 };
+const insights = async (req, res, next) => {
+  try { return sendSuccess(res, await analyticsService.personalizedInsights(req.user.id, req.query.month)); }
+  catch (err) { return next(err); }
+};
 const impulse = async (req, res, next) => {
   try { return sendSuccess(res, await impulseService.getImpulseReport(req.user.id, req.query.month)); }
   catch (err) { return next(err); }
 };
 
-module.exports = { summary, spendingBreakdown, trends, forecast, anomalies, anomalyFeedback, spendingIntent, impulse };
+module.exports = { summary, spendingBreakdown, trends, forecast, cashFlowTimeline, insights, anomalies, anomalyFeedback, spendingIntent, impulse };

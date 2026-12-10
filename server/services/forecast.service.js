@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Profile = require('../models/Profile');
 const Transaction = require('../models/Transaction');
 const SavingsEntry = require('../models/SavingsEntry');
+const BillOccurrence = require('../models/BillOccurrence');
 const { paiseToRupees } = require('../utils/money');
 const { DEFAULT_TIMEZONE, monthRangeForTimezone, dateRangeForLocalDay } = require('../utils/date');
 const { HttpError } = require('../utils/errors');
@@ -188,4 +189,221 @@ async function buildForecast(userId, month) {
   };
 }
 
-module.exports = { buildForecast, getActualCash, getReservedSavings, transactionSums, monthSerial, monthFromSerial, estimateDailySpend };
+function inferAssumedIncomeDay(incomeTransactions = [], timezone = DEFAULT_TIMEZONE) {
+  const days = incomeTransactions
+    .map((tx) => Number(expensesService.localDateString(new Date(tx.date), timezone).slice(8, 10)))
+    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 31)
+    .sort((a, b) => a - b);
+  if (!days.length) return 1;
+  return days[Math.floor(days.length / 2)];
+}
+
+function computeDailyTimeline({
+  startDate,
+  endDate,
+  startingCashPaise,
+  reservedSavingsPaise = 0,
+  bills = [],
+  incomeEvents = [],
+  discretionaryTotalPaise = 0,
+}) {
+  if (startingCashPaise === null || startDate > endDate) {
+    return {
+      days: [],
+      eventDays: [],
+      lowestBalance: null,
+      lowestBalanceDate: null,
+      deficitDaysCount: 0,
+    };
+  }
+
+  const totalDays = expensesService.daysBetweenInclusive(startDate, endDate);
+  const baseDailyDiscretionary = totalDays > 0 ? Math.floor(discretionaryTotalPaise / totalDays) : 0;
+  const remainderDiscretionary = totalDays > 0 ? discretionaryTotalPaise % totalDays : 0;
+
+  const billsByDate = new Map();
+  for (const bill of bills) {
+    const list = billsByDate.get(bill.dueDate) || [];
+    list.push(bill);
+    billsByDate.set(bill.dueDate, list);
+  }
+
+  const incomeByDate = new Map();
+  for (const inc of incomeEvents) {
+    const list = incomeByDate.get(inc.date) || [];
+    list.push(inc);
+    incomeByDate.set(inc.date, list);
+  }
+
+  let runningPaise = startingCashPaise;
+  let lowestBalancePaise = startingCashPaise;
+  let lowestBalanceDate = startDate;
+  let deficitDaysCount = 0;
+  const days = [];
+  const eventDays = [];
+
+  for (let offset = 0; offset < totalDays; offset += 1) {
+    const date = expensesService.addDays(startDate, offset);
+    const openingPaise = runningPaise;
+    const dayIncome = incomeByDate.get(date) || [];
+    const dayBills = billsByDate.get(date) || [];
+    const incomePaise = dayIncome.reduce((sum, item) => sum + item.amountPaise, 0);
+    const billsPaise = dayBills.reduce((sum, item) => sum + item.amountPaise, 0);
+    const discretionaryPaise = baseDailyDiscretionary + (offset < remainderDiscretionary ? 1 : 0);
+
+    runningPaise = openingPaise + incomePaise - billsPaise - discretionaryPaise;
+    const availableAfterSavingsPaise = Math.max(0, runningPaise - reservedSavingsPaise);
+    const isRiskDay = runningPaise < 0 || runningPaise < reservedSavingsPaise;
+    if (runningPaise < 0) deficitDaysCount += 1;
+    if (runningPaise < lowestBalancePaise) {
+      lowestBalancePaise = runningPaise;
+      lowestBalanceDate = date;
+    }
+
+    const events = [
+      ...dayIncome.map((item) => ({
+        type: 'income',
+        name: item.name,
+        amount: paiseToRupees(item.amountPaise),
+        estimated: Boolean(item.estimated),
+      })),
+      ...dayBills.map((item) => ({
+        type: 'bill',
+        name: item.name,
+        category: item.category,
+        amount: paiseToRupees(item.amountPaise),
+        isEssential: item.isEssential !== false,
+      })),
+    ];
+
+    const point = {
+      date,
+      dayLabel: new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      openingBalance: paiseToRupees(openingPaise),
+      income: paiseToRupees(incomePaise),
+      bills: paiseToRupees(billsPaise),
+      estimatedDiscretionary: paiseToRupees(discretionaryPaise),
+      closingBalance: paiseToRupees(runningPaise),
+      availableAfterSavings: paiseToRupees(availableAfterSavingsPaise),
+      isRiskDay,
+      events,
+    };
+    days.push(point);
+    if (events.length > 0) eventDays.push(point);
+  }
+
+  return {
+    days,
+    eventDays,
+    lowestBalance: paiseToRupees(lowestBalancePaise),
+    lowestBalanceDate,
+    deficitDaysCount,
+  };
+}
+
+async function buildDailyTimeline(userId, requestedMonth) {
+  const profile = await Profile.findOne({ userId }).lean();
+  const timezone = profile?.timezone || DEFAULT_TIMEZONE;
+  const now = new Date();
+  const today = expensesService.localDateString(now, timezone);
+  const currentMonth = today.slice(0, 7);
+  const month = requestedMonth || currentMonth;
+  if (month < currentMonth) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Daily balance timeline is only available for the current or a future month');
+  }
+
+  const forecast = await buildForecast(userId, month);
+  const [targetYear, targetMonth] = month.split('-').map(Number);
+  const lastCalendarDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const targetLastDate = `${month}-${String(lastCalendarDay).padStart(2, '0')}`;
+  const horizonStart = today > targetLastDate ? targetLastDate : today;
+
+  const [actualCashPaise, reservedSavingsPaise, recentIncome] = await Promise.all([
+    getActualCash(userId, profile, timezone, now),
+    getReservedSavings(userId),
+    Transaction.find({ userId, type: 'income' }).sort({ date: -1 }).limit(12).select('date amountPaise').lean(),
+  ]);
+
+  const assumedIncomeDay = inferAssumedIncomeDay(recentIncome, timezone);
+  const plannedMonthlyIncomePaise = profile
+    ? (profile.monthlyAllowancePaise || 0) + (profile.monthlyStipendPaise || 0) + (profile.monthlyOtherIncomePaise || 0)
+    : 0;
+
+  const currentRange = monthRangeForTimezone(currentMonth, timezone);
+  const currentTotals = await transactionSums(userId, currentRange.start, currentRange.endExclusive);
+  const actualIncomeThisMonthPaise = currentTotals.income?.totalPaise || 0;
+
+  const incomeEvents = [];
+  const startSerial = monthSerial(currentMonth);
+  const endSerial = monthSerial(month);
+  for (let serial = startSerial; serial <= endSerial; serial += 1) {
+    const m = monthFromSerial(serial);
+    const amountPaise = m === currentMonth
+      ? Math.max(0, plannedMonthlyIncomePaise - actualIncomeThisMonthPaise)
+      : plannedMonthlyIncomePaise;
+    if (amountPaise <= 0) continue;
+    const [y, mn] = m.split('-').map(Number);
+    const maxDay = new Date(Date.UTC(y, mn, 0)).getUTCDate();
+    const nominalDate = `${m}-${String(Math.min(assumedIncomeDay, maxDay)).padStart(2, '0')}`;
+    const eventDate = nominalDate < horizonStart ? horizonStart : nominalDate;
+    incomeEvents.push({
+      date: eventDate,
+      name: m === currentMonth && actualIncomeThisMonthPaise > 0
+        ? 'Remaining expected monthly income'
+        : 'Expected monthly income',
+      amountPaise,
+      estimated: true,
+    });
+  }
+
+  let bills = [];
+  if (profile?.fixedExpenses?.some((item) => item.isActive !== false)) {
+    await expensesService.ensureBillOccurrences(userId, profile, horizonStart, targetLastDate);
+    bills = await BillOccurrence.find({
+      userId,
+      dueDate: { $gte: horizonStart, $lte: targetLastDate },
+      status: 'planned',
+    }).sort({ dueDate: 1, name: 1 }).lean();
+  }
+
+  const plannedBillsPaise = bills.reduce((sum, item) => sum + item.amountPaise, 0);
+  const predictedExpensesPaise = Math.round((forecast.predictedRemainingExpenses || 0) * 100);
+  const discretionaryTotalPaise = Math.max(0, predictedExpensesPaise - plannedBillsPaise);
+
+  const computed = computeDailyTimeline({
+    startDate: horizonStart,
+    endDate: targetLastDate,
+    startingCashPaise: actualCashPaise,
+    reservedSavingsPaise,
+    bills,
+    incomeEvents,
+    discretionaryTotalPaise,
+  });
+
+  return {
+    month,
+    asOf: now.toISOString(),
+    startDate: horizonStart,
+    endDate: targetLastDate,
+    startingBalance: actualCashPaise === null ? null : paiseToRupees(actualCashPaise),
+    reservedSavings: paiseToRupees(reservedSavingsPaise),
+    predictedMonthEndBalance: forecast.predictedMonthEndCash,
+    assumedIncomeDay,
+    ...computed,
+    dataQuality: forecast.dataQuality,
+    methodology: 'Daily balances start from actual cash, add expected monthly income on your typical income date, subtract unpaid planned bills on their due dates, and spread remaining estimated discretionary spend evenly.',
+  };
+}
+
+module.exports = {
+  buildForecast,
+  buildDailyTimeline,
+  computeDailyTimeline,
+  inferAssumedIncomeDay,
+  getActualCash,
+  getReservedSavings,
+  transactionSums,
+  monthSerial,
+  monthFromSerial,
+  estimateDailySpend,
+};

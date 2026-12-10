@@ -29,4 +29,5 @@ module.exports = {
   },
   getEntry: wrap((req) => service.getEntry(req.user.id, req.params.id)),
   runDailyLowSpendCheck: wrap((req) => service.runDailyLowSpendCheck(req.user.id)),
+  automationSafety: wrap((req) => service.getAutomationSafetyDashboard(req.user.id, req.query)),
 };

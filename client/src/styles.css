@@ -621,3 +621,100 @@
 .decision-next-steps b{display:block;font-size:11px;color:#151827;margin-bottom:6px}
 .decision-next-steps ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:11px;color:#55526b}
 @media (max-width:760px){.decision-highlights,.decision-factors{grid-template-columns:1fr}}
+
+/* Daily balance timeline, savings safety dashboard, health history, and personalized insights */
+.timeline-kpi-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 12px}
+.timeline-kpi-strip>span{background:#faf9ff;border:1px solid #ece7fb;border-radius:11px;padding:9px 11px;display:grid;gap:2px}
+.timeline-kpi-strip small{font-size:9px;color:var(--muted)}
+.timeline-kpi-strip b{font:700 13px var(--heading);color:var(--ink)}
+.timeline-kpi-strip em{font-style:normal;font-size:9px;color:#7a768c}
+.timeline-tooltip{background:#fff;border:1px solid #e6e0ff;border-radius:12px;padding:10px 12px;box-shadow:0 10px 26px rgba(35,25,90,.12);font-size:10px;min-width:190px;display:grid;gap:4px}
+.timeline-tooltip>b{font-size:11px;color:var(--ink);margin-bottom:2px}
+.timeline-tooltip>div{display:flex;justify-content:space-between;gap:12px;color:var(--muted)}
+.timeline-tooltip .tt-in b{color:var(--green)}
+.timeline-tooltip .tt-out b{color:#c65050}
+.timeline-tooltip .tt-close{border-top:1px solid #f0edf8;padding-top:4px;margin-top:2px;color:var(--ink);font-weight:700}
+.timeline-tooltip .tt-events{margin:4px 0 0;padding:4px 0 0 14px;border-top:1px dashed #ebe6fa;color:#555267;font-size:9px}
+.timeline-events-box{margin-top:15px}
+.timeline-events-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:12px}
+.timeline-event-card{border:1px solid #eae5fa;border-radius:12px;padding:11px 13px;background:#fcfbff}
+.timeline-event-card.risk{border-color:#f2d1bf;background:#fff9f5}
+.timeline-event-head{display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-bottom:7px}
+.timeline-event-head b{color:var(--ink)}
+.timeline-event-head span{color:var(--muted);font-weight:600}
+.timeline-event-list{display:grid;gap:5px}
+.timeline-event-item{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px}
+.timeline-event-item span{display:flex;align-items:center;gap:5px;color:#4a475c}
+.timeline-event-item.income span,.timeline-event-item.income b{color:var(--green)}
+.timeline-event-item.bill span{color:#686479}
+.timeline-event-item.bill b{color:#b65050}
+
+.safety-dashboard-box{margin-top:16px}
+.safety-summary-pills{display:flex;gap:8px;flex-wrap:wrap}
+.safety-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:20px;font-size:10px;font-weight:650}
+.safety-pill.allowed{background:#e8f7f1;color:#28765f}
+.safety-pill.skipped{background:#fff3e8;color:#a85d2d}
+.safety-guardrails-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+.safety-meter-card{background:#faf9ff;border:1px solid #eae5fa;border-radius:12px;padding:12px 14px;display:grid;gap:5px}
+.safety-meter-card small{font-size:9px;color:var(--muted)}
+.safety-meter-card strong{font:700 15px var(--heading);color:var(--ink)}
+.safety-meter-card span{font-size:9px;color:#6e6c81}
+.safety-readiness-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+.safety-readiness-chip{border:1px solid #eae5fa;border-radius:12px;padding:11px 13px;background:#fff;display:grid;gap:4px}
+.safety-readiness-chip>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.safety-readiness-chip b{font-size:11px;color:var(--ink)}
+.safety-readiness-chip small{font-size:9px;color:var(--muted);line-height:1.45}
+.safety-status-tag{text-transform:uppercase;letter-spacing:.06em;font-size:8px;font-weight:700;padding:3px 7px;border-radius:12px}
+.safety-status-tag.ready,.safety-status-tag.allowed{background:#e8f7f1;color:#28765f}
+.safety-status-tag.blocked,.safety-status-tag.skipped{background:#fff2e8;color:#b05e2c}
+.safety-status-tag.disabled{background:#f1eff7;color:#747187}
+.safety-log-header{display:flex;justify-content:space-between;align-items:center;margin:8px 0 10px}
+.safety-log-header h4{font-size:13px;margin:0}
+.safety-filter-tabs{display:flex;gap:6px}
+.safety-filter-btn{border:1px solid #e4def7;background:#fff;color:#666278;border-radius:9px;padding:5px 11px;font-size:10px;font-weight:600}
+.safety-filter-btn.active{background:var(--purple);color:#fff;border-color:var(--purple)}
+.safety-log-list{display:grid;gap:8px}
+.safety-log-row{display:flex;align-items:flex-start;gap:12px;border:1px solid #eeeaf9;border-radius:12px;padding:11px 13px;background:#fff}
+.safety-log-icon{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;margin-top:2px}
+.safety-log-icon.allowed{background:#e8f7f1;color:#28765f}
+.safety-log-icon.skipped{background:#fff3e8;color:#b05e2c}
+.safety-log-body{flex:1;min-width:0}
+.safety-log-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:3px}
+.safety-log-top b{font-size:11px;color:var(--ink)}
+.safety-goal-chip{background:#f2efff;color:var(--purple);padding:2px 7px;border-radius:10px;font-size:9px;font-weight:600}
+.safety-log-time{font-size:9px;color:#8e8a9e;margin-left:auto}
+.safety-log-body p{font-size:10px;margin:0 0 5px;color:#4a475c}
+.safety-snapshot-meta{display:flex;gap:12px;flex-wrap:wrap;font-size:9px;color:var(--muted)}
+.safety-log-amount{text-align:right;flex:none}
+.safety-log-amount strong{display:block;font-size:12px;color:var(--ink)}
+.safety-log-amount small{font-size:8px;color:var(--muted)}
+
+.health-delta-badge{display:inline-block;margin-top:7px;padding:3px 9px;border-radius:16px;font-size:9px;font-weight:700}
+.health-delta-badge.up{background:#e8f7f1;color:#28765f}
+.health-delta-badge.down{background:#fff1f1;color:#c65050}
+.health-delta-badge.flat{background:#f1eff7;color:#666278}
+.health-history-card{margin-top:14px}
+.health-history-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
+.health-month-tile{background:#faf9ff;border:1px solid #eae5fa;border-radius:12px;padding:11px 12px;text-align:center;display:grid;gap:3px}
+.health-month-tile.empty{opacity:.65}
+.health-month-tile small{font-size:9px;color:var(--muted)}
+.health-month-tile strong{font:700 20px var(--heading);color:var(--purple)}
+.health-month-tile span{font-size:9px;color:#555267}
+
+.insight-pill{font-size:9px;font-weight:700;padding:3px 8px;border-radius:14px;white-space:nowrap}
+.insight-pill-positive{background:#e8f7f1;color:#28765f}
+.insight-pill-warning{background:#fff2e8;color:#b05e2c}
+.insight-pill-info{background:#f2efff;color:var(--purple)}
+.insight-cat-list{margin-top:14px;padding-top:12px;border-top:1px solid #f0edf8;display:grid;gap:9px}
+.insight-cat-list h4{font-size:11px;margin:0 0 2px;color:var(--ink)}
+.insight-cat-row{display:grid;gap:4px}
+.insight-cat-head{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#4a475c}
+.insight-cat-head small{color:var(--muted)}
+.insight-delta{font-style:normal;font-weight:700;margin-left:6px;font-size:9px}
+.insight-delta.up{color:#c65050}
+.insight-delta.down{color:#28765f}
+.insight-cat-bars{display:grid;gap:3px}
+.insight-bar-current{height:5px;border-radius:4px;background:var(--purple)}
+.insight-bar-base{height:4px;border-radius:4px;background:#d6ccf8}
+
+@media(max-width:900px){.timeline-kpi-strip,.safety-guardrails-grid,.health-history-grid{grid-template-columns:1fr 1fr}.safety-readiness-row{grid-template-columns:1fr}}

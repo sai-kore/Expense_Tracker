@@ -115,6 +115,8 @@ export const api = {
   breakdown: (month) => request(`/analytics/spending-breakdown${queryString(typeof month === 'string' ? { month } : month)}`),
   trends: (params = {}) => request(`/analytics/trends${queryString(params)}`),
   forecast: (month) => request(`/analytics/forecast${queryString(month ? { month } : {})}`),
+  cashFlowTimeline: (month) => request(`/analytics/cash-flow-timeline${queryString(month ? { month } : {})}`),
+  spendingInsights: (month) => request(`/analytics/insights${queryString(month ? { month } : {})}`),
   anomalies: (params = {}) => request(`/analytics/anomalies${queryString(params)}`),
   anomalyFeedback: (transactionId, feedback) => request(
     `/analytics/anomalies/${encodeURIComponent(transactionId)}/feedback`,
@@ -137,6 +139,7 @@ export const api = {
   allocate: (body) => request('/savings/allocations', { method: 'POST', body }),
   releaseSavings: (body) => request('/savings/releases', { method: 'POST', body }),
   savingsEntries: (params = {}) => request(`/savings/entries${queryString(params)}`),
+  automationSafety: (params = {}) => request(`/savings/automation-safety${queryString(params)}`),
 
   // Investment education and manually entered holdings
   options: () => request('/investment-options'),
@@ -161,6 +164,7 @@ export const api = {
 
   // Risk, health, alerts, and what-if
   health: () => request('/financial-health'),
+  healthHistory: (months = 6) => request(`/financial-health/history${queryString({ months })}`),
   liquidity: () => request('/risk/liquidity'),
   alerts: (params = {}) => request(`/alerts${queryString(params)}`),
   readAlert: (id) => request(`/alerts/${encodeURIComponent(id)}/read`, json('PATCH', {})),

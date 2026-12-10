@@ -133,6 +133,39 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue(result['model_eligible'])
         self.assertEqual(result['predicted_daily_discretionary_rupees'], 250.0)
 
+    def test_representative_synthetic_scenarios_preserve_explainable_evidence(self):
+        # 1. Routine normal purchase: should not be flagged by median/MAD fallback
+        routine = predict_transaction(
+            self.history[:5],
+            {'date': '2025-04-01', 'amount_rupees': 102, 'category': 'food'},
+            {'rule_z_threshold': 8.0},
+        )
+        self.assertFalse(routine['is_anomaly'])
+        self.assertEqual(routine['features']['amount_to_category_median'], 1.0)
+
+        # 2. Large purchase spike: explainable ratio and robust-z evidence
+        spike_candidate = {'date': '2025-04-01', 'amount_rupees': 800, 'category': 'food'}
+        spike_features = build_anomaly_features(self.history, spike_candidate)
+        self.assertGreaterEqual(spike_features['amount_to_category_median'], 7.0)
+        self.assertGreaterEqual(spike_features['category_robust_z'], 8.0)
+
+        # 3. Same-day repeat burst: prior same-day transactions increase burst counters
+        burst_history = [
+            *self.history,
+            {'date': '2025-04-01', 'timestamp': '2025-04-01T10:00:00', 'amount_rupees': 110, 'category': 'food', 'type': 'expense'},
+            {'date': '2025-04-01', 'timestamp': '2025-04-01T10:05:00', 'amount_rupees': 115, 'category': 'food', 'type': 'expense'},
+            {'date': '2025-04-01', 'timestamp': '2025-04-01T10:10:00', 'amount_rupees': 120, 'category': 'food', 'type': 'expense'},
+        ]
+        burst_candidate = {'date': '2025-04-01', 'timestamp': '2025-04-01T10:15:00', 'amount_rupees': 125, 'category': 'food'}
+        burst_features = build_anomaly_features(burst_history, burst_candidate)
+        self.assertEqual(burst_features['same_day_category_count_before_candidate'], 3.0)
+        self.assertGreaterEqual(burst_features['category_expense_count_7d'], 6.0)
+
+        # 4. Weekend cluster: weekend indicator is set for Saturday/Sunday
+        weekend_candidate = {'date': '2025-04-05', 'amount_rupees': 220, 'category': 'shopping'}
+        weekend_features = build_anomaly_features(self.history, weekend_candidate)
+        self.assertEqual(weekend_features['is_weekend'], 1.0)
+
 
 if __name__ == '__main__':
     unittest.main()

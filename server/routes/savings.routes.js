@@ -20,6 +20,7 @@ function createSavingsRoutes({ env }) {
   router.post('/releases', auth, csrf, validate(validators.releaseSavings), controller.releaseSavings);
   router.get('/entries', auth, validate(validators.listEntries), controller.listEntries);
   router.get('/entries/:id', auth, validate(validators.getEntry), controller.getEntry);
+  router.get('/automation-safety', auth, validate(validators.automationSafety), controller.automationSafety);
   router.get('/', auth, validate(validators.overview), controller.overview);
   return router;
 }

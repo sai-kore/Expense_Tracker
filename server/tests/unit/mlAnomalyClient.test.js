@@ -33,6 +33,46 @@ describe('local ML anomaly client', () => {
     });
   });
 
+  test('uses original event timestamp when hasPurchaseTime is true even if createdAt is on the same local day', () => {
+    const transaction = client.toServiceTransaction({
+      _id: 'tx-time',
+      date: new Date('2026-12-08T16:15:30.250Z'), // 21:45:30.250 in Asia/Kolkata
+      createdAt: new Date('2026-12-08T04:00:00.000Z'), // 09:30:00.000 in Asia/Kolkata (same local day)
+      hasPurchaseTime: true,
+      amountPaise: 4500,
+      category: 'food',
+      type: 'expense',
+    }, 'Asia/Kolkata', true);
+    expect(transaction).toEqual({
+      transaction_id: 'tx-time',
+      date: '2026-12-08',
+      timestamp: '2026-12-08T21:45:30.250',
+      amount_rupees: 45,
+      category: 'food',
+      type: 'expense',
+    });
+  });
+
+  test('uses consistent 12:00:00 local-time convention for date-only transactions regardless of createdAt', () => {
+    const transaction = client.toServiceTransaction({
+      _id: 'tx-date-only',
+      date: new Date('2026-12-07T18:30:00.000Z'), // 2026-12-08 00:00:00 in Asia/Kolkata
+      createdAt: new Date('2026-12-08T10:20:30.000Z'), // same local day 2026-12-08
+      hasPurchaseTime: false,
+      amountPaise: 4500,
+      category: 'food',
+      type: 'expense',
+    }, 'Asia/Kolkata', true);
+    expect(transaction).toEqual({
+      transaction_id: 'tx-date-only',
+      date: '2026-12-08',
+      timestamp: '2026-12-08T12:00:00',
+      amount_rupees: 45,
+      category: 'food',
+      type: 'expense',
+    });
+  });
+
   test('forecast sends only expenses before the as-of day from the trailing 90 days', async () => {
     process.env.ML_SERVICE_URL = 'http://127.0.0.1:8001';
     const previousFetch = global.fetch;

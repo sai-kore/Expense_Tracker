@@ -13,6 +13,8 @@ function createAnalyticsRoutes({ env }) {
   router.get('/spending-breakdown', auth, validate(validators.spendingBreakdown), controller.spendingBreakdown);
   router.get('/trends', auth, validate(validators.trends), controller.trends);
   router.get('/forecast', auth, validate(validators.forecast), controller.forecast);
+  router.get('/cash-flow-timeline', auth, validate(validators.cashFlowTimeline), controller.cashFlowTimeline);
+  router.get('/insights', auth, validate(validators.insights), controller.insights);
   router.get('/anomalies', auth, validate(validators.anomalies), controller.anomalies);
   router.patch('/anomalies/:transactionId/feedback', auth, csrf, validate(validators.anomalyFeedback), controller.anomalyFeedback);
   router.get('/impulse', auth, validate(validators.impulse), controller.impulse);

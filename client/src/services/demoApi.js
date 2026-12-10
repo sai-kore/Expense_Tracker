@@ -58,6 +58,79 @@ function trends(state){const values={};demoTrend.forEach(x=>values[x.name]={actu
 async function parseBody(options){if(!options.body)return {};if(typeof options.body==='string'){try{return JSON.parse(options.body)}catch{return {}}}if(typeof FormData!=='undefined'&&options.body instanceof FormData){const file=options.body.get('file');const raw=options.body.get('categories');let categories={};try{categories=raw?JSON.parse(raw):{}}catch{}return {file,categories,dateFormat:options.body.get('dateFormat')||undefined};}return typeof options.body==='object'?options.body:{};}
 function csvRows(text){const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());if(lines.length<2)return [];const split=line=>{const out=[];let part='',quote=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'&&line[i+1]==='"'&&quote){part+='"';i++}else if(c==='"')quote=!quote;else if(c===','&&!quote){out.push(part.trim());part=''}else part+=c}out.push(part.trim());return out};const headers=split(lines[0]).map(x=>x.toLowerCase());const idx=(...terms)=>headers.findIndex(h=>terms.some(t=>h===t||h.includes(t)));const dateI=idx('date'),descI=idx('description','merchant','name'),amtI=idx('amount'),typeI=idx('type','direction');if([dateI,descI,amtI,typeI].some(i=>i<0))throw new Error('CSV needs date, description, amount, and type columns.');return lines.slice(1,10001).map((line,i)=>{const cols=split(line),amount=Number(String(cols[amtI]||'').replace(/[₹,]/g,''));if(!cols[dateI]||!cols[descI]||!Number.isFinite(amount)||amount<=0)throw new Error(`Invalid CSV row ${i+2}.`);return {id:id('demo-tx'),description:cols[descI],amount,type:/income|credit|deposit/i.test(cols[typeI])?'income':'expense',category:cols[idx('category')]||'other',date:cols[dateI],source:'csv'};});}
 
+function buildDemoTimeline(state,month=CURRENT_MONTH){
+  const s=summary(state,month),starting=Number(s.actualCashBalance||0),reserved=Number(s.reservedSavings||0);
+  const startDay=8,lastDay=31,totalDays=lastDay-startDay+1;
+  const billsByDate=new Map();
+  (state.upcoming||[]).filter(b=>b.status!=='paid'&&String(b.dueDate||'').startsWith(month)).forEach(b=>{const list=billsByDate.get(b.dueDate)||[];list.push(b);billsByDate.set(b.dueDate,list);});
+  const incomeDate=`${month}-25`,incomeAmount=Number(state.profile?.monthlyStipend||0)||4000;
+  const dailyDiscretionary=140;
+  let running=starting,lowest=starting,lowestDate=`${month}-08`,deficitDaysCount=0;
+  const days=[],eventDays=[];
+  for(let d=startDay;d<=lastDay;d++){
+    const date=`${month}-${String(d).padStart(2,'0')}`,opening=running;
+    const dayIncome=date===incomeDate?[{type:'income',name:'Expected stipend / allowance',amount:incomeAmount,estimated:true}]:[];
+    const dayBills=(billsByDate.get(date)||[]).map(b=>({type:'bill',name:b.name,category:b.category,amount:Number(b.amount),isEssential:b.isEssential!==false}));
+    const inc=sum(dayIncome,x=>x.amount),billSum=sum(dayBills,x=>x.amount);
+    running=opening+inc-billSum-dailyDiscretionary;
+    if(running<0)deficitDaysCount+=1;
+    if(running<lowest){lowest=running;lowestDate=date;}
+    const events=[...dayIncome,...dayBills];
+    const point={date,dayLabel:new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}),openingBalance:Math.round(opening),income:inc,bills:billSum,estimatedDiscretionary:dailyDiscretionary,closingBalance:Math.round(running),availableAfterSavings:Math.max(0,Math.round(running-reserved)),isRiskDay:running<reserved||running<0,events};
+    days.push(point);if(events.length)eventDays.push(point);
+  }
+  return {month,asOf:'2026-12-08T12:00:00.000Z',startDate:`${month}-08`,endDate:`${month}-31`,startingBalance:starting,reservedSavings:reserved,predictedMonthEndBalance:days[days.length-1]?.closingBalance??starting,assumedIncomeDay:25,days,eventDays,lowestBalance:Math.round(lowest),lowestBalanceDate:lowestDate,deficitDaysCount,dataQuality:[],methodology:'Synthetic demo timeline combining upcoming bills, expected stipend, and estimated daily discretionary spend.'};
+}
+
+function buildDemoInsights(state,month=CURRENT_MONTH){
+  const rows=state.transactions.filter(t=>t.type==='expense'&&monthOf(t.date)===month);
+  const currentSpend=sum(rows,t=>t.amount),lastMonthSameWindowSpend=12940,threeMonthAvgSameWindowSpend=11850;
+  const vsLastMonthPercent=Number(((currentSpend-lastMonthSameWindowSpend)/lastMonthSameWindowSpend*100).toFixed(1));
+  const vsThreeMonthAvgPercent=Number(((currentSpend-threeMonthAvgSameWindowSpend)/threeMonthAvgSameWindowSpend*100).toFixed(1));
+  const byCat=new Map();rows.forEach(t=>byCat.set(t.category,(byCat.get(t.category)||0)+Number(t.amount)));
+  const baselineCats={food:4100,shopping:2400,transport:1750,housing:1400,education:1200,other:1000};
+  const categoryComparisons=Object.entries(baselineCats).map(([category,avg])=>{
+    const cur=byCat.get(category)||0,delta=cur-avg,pct=avg?Number((delta/avg*100).toFixed(1)):0;
+    const status=pct>=25&&delta>=200?'spike':pct>=10&&delta>=100?'elevated':pct<=-15&&Math.abs(delta)>=100?'reduced':'steady';
+    return {category,currentAmount:cur,lastMonthAmount:Math.round(avg*1.05),threeMonthAvgAmount:avg,deltaVsAvgAmount:delta,deltaVsAvgPercent:pct,status};
+  }).sort((a,b)=>Math.abs(b.deltaVsAvgAmount)-Math.abs(a.deltaVsAvgAmount));
+  const topSpike=categoryComparisons.find(c=>c.status==='spike'||c.status==='elevated');
+  const topSaved=categoryComparisons.find(c=>c.status==='reduced');
+  const insights=[
+    {id:'pace-3m',type:'pace',severity:vsThreeMonthAvgPercent>=15?'warning':vsThreeMonthAvgPercent<=-10?'positive':'info',title:`Spending pace is ${Math.abs(vsThreeMonthAvgPercent)}% ${vsThreeMonthAvgPercent>=0?'higher':'lower'} than your 3-month average`,description:`₹${Math.round(currentSpend).toLocaleString('en-IN')} spent so far vs ₹${threeMonthAvgSameWindowSpend.toLocaleString('en-IN')} personal 3-month average.`,metricLabel:`${vsThreeMonthAvgPercent>=0?'+':''}${vsThreeMonthAvgPercent}% vs 3-mo avg`},
+    ...(topSpike?[{id:`spike-${topSpike.category}`,type:'category_spike',severity:topSpike.status==='spike'?'warning':'info',category:topSpike.category,title:`${topSpike.category} spending is up ${topSpike.deltaVsAvgPercent}%`,description:`₹${Math.round(topSpike.currentAmount).toLocaleString('en-IN')} vs ₹${Math.round(topSpike.threeMonthAvgAmount).toLocaleString('en-IN')} usual pace.`,metricLabel:`+₹${Math.round(topSpike.deltaVsAvgAmount).toLocaleString('en-IN')}`}]:[]),
+    ...(topSaved?[{id:`saved-${topSaved.category}`,type:'category_saving',severity:'positive',category:topSaved.category,title:`Lower ${topSaved.category} spending (${topSaved.deltaVsAvgPercent}%)`,description:`Saved ₹${Math.abs(Math.round(topSaved.deltaVsAvgAmount)).toLocaleString('en-IN')} compared to your 3-month average.`,metricLabel:`${topSaved.deltaVsAvgPercent}%`}]:[]),
+    {id:'weekend-pattern',type:'habit_pattern',severity:'info',title:'Weekends average 1.6× your weekday spend',description:'Over the last 90 days, Saturday has been your highest-spend day (₹740/weekend day vs ₹460/weekday).',metricLabel:'Saturday peak'},
+  ];
+  return {month,hasSufficientHistory:true,pace:{elapsedDays:8,currentSpend,lastMonthSameWindowSpend,threeMonthAvgSameWindowSpend,vsLastMonthPercent,vsThreeMonthAvgPercent,status:vsThreeMonthAvgPercent>=15?'higher':vsThreeMonthAvgPercent<=-10?'lower':'on_track'},categoryComparisons,weekdayPattern:{hasData:true,weekdayAvgDaily:460,weekendAvgDaily:740,highestDayOfWeek:'Saturday',weekendSharePercent:38.4},insights};
+}
+
+function buildDemoAutomationSafety(state,query){
+  const s=summary(state),plannedBills=sum(state.upcoming,x=>x.amount),maxSafe=Math.max(0,s.availableCash-plannedBills);
+  const dailyLimit=Number(state.rules?.dailySavingsLimit??100),monthlyLimit=Number(state.rules?.monthlySavingsLimit??3000);
+  const activeGoal=state.goals[0]||null;
+  const allLogs=[
+    {id:'log-1',ruleType:'round_up',status:'allowed',reasonCode:'allocated',reasonMessage:'All safety guardrails passed and funds were earmarked to your goal.',attemptedAmount:8,allocatedAmount:8,goalName:activeGoal?.name||'New Laptop',safetySnapshot:{actualCash:s.actualCashBalance,reservedSavings:s.reservedSavings,upcomingEssentialExpenses:s.upcomingEssentialExpenses,maxSafeForAutomation:maxSafe,dailyUsed:8,dailyLimit,monthlyUsed:1800,monthlyLimit},evaluatedAt:'2026-12-08T10:15:00.000Z'},
+    {id:'log-2',ruleType:'low_spend_streak',status:'skipped',reasonCode:'not_qualified',reasonMessage:'Spending during the streak window exceeded half of your 30-day daily average.',attemptedAmount:20,allocatedAmount:0,goalName:activeGoal?.name||'New Laptop',safetySnapshot:{actualCash:s.actualCashBalance,reservedSavings:s.reservedSavings,upcomingEssentialExpenses:s.upcomingEssentialExpenses,maxSafeForAutomation:maxSafe,dailyUsed:8,dailyLimit,monthlyUsed:1800,monthlyLimit},evaluatedAt:'2026-12-07T21:00:00.000Z'},
+    {id:'log-3',ruleType:'round_up',status:'skipped',reasonCode:'daily_limit',reasonMessage:'Daily automated savings limit has been reached.',attemptedAmount:45,allocatedAmount:0,goalName:activeGoal?.name||'New Laptop',safetySnapshot:{actualCash:s.actualCashBalance,reservedSavings:s.reservedSavings,upcomingEssentialExpenses:s.upcomingEssentialExpenses,maxSafeForAutomation:maxSafe,dailyUsed:dailyLimit,dailyLimit,monthlyUsed:1792,monthlyLimit},evaluatedAt:'2026-12-06T18:40:00.000Z'},
+    {id:'log-4',ruleType:'weekly_contribution',status:'allowed',reasonCode:'allocated',reasonMessage:'All safety guardrails passed and funds were earmarked to your goal.',attemptedAmount:100,allocatedAmount:100,goalName:activeGoal?.name||'New Laptop',safetySnapshot:{actualCash:s.actualCashBalance,reservedSavings:s.reservedSavings,upcomingEssentialExpenses:s.upcomingEssentialExpenses,maxSafeForAutomation:maxSafe,dailyUsed:100,dailyLimit,monthlyUsed:1747,monthlyLimit},evaluatedAt:'2026-12-02T09:00:00.000Z'},
+  ];
+  const statusFilter=query.get('status'),ruleFilter=query.get('ruleType');
+  const logs=allLogs.filter(l=>(!statusFilter||l.status===statusFilter)&&(!ruleFilter||l.ruleType===ruleFilter));
+  return {
+    asOf:'2026-12-08T12:00:00.000Z',
+    guardrails:{actualCash:s.actualCashBalance,reservedSavings:s.reservedSavings,upcomingEssentialExpenses:s.upcomingEssentialExpenses,requiredLiquidityReserve:s.upcomingEssentialExpenses,maxSafeForAutomation:maxSafe,dailyLimit,dailyUsed:8,dailyRemaining:Math.max(0,dailyLimit-8),monthlyLimit,monthlyUsed:1800,monthlyRemaining:Math.max(0,monthlyLimit-1800)},
+    activeGoal,
+    ruleReadiness:{
+      roundUp:state.rules?.roundUpEnabled?{status:'ready',blockerCode:null,blockerMessage:'All safety checks currently pass.'}:{status:'disabled',blockerCode:null,blockerMessage:'Rule is paused.'},
+      lowSpendStreak:state.rules?.lowSpendStreakEnabled?{status:'ready',blockerCode:null,blockerMessage:'All safety checks currently pass.'}:{status:'disabled',blockerCode:null,blockerMessage:'Rule is paused.'},
+      weeklyContribution:state.rules?.weeklyContributionEnabled?{status:'ready',blockerCode:null,blockerMessage:'All safety checks currently pass.'}:{status:'disabled',blockerCode:null,blockerMessage:'Rule is paused.'},
+    },
+    summary:{allowedCount:allLogs.filter(l=>l.status==='allowed').length,skippedCount:allLogs.filter(l=>l.status==='skipped').length,totalEvaluated:allLogs.length},
+    logs,
+  };
+}
+
 export async function handleDemoRequest(path,options={}){
   if(path==='/demo/reset'){resetDemoData();return {reset:true};}
   const url=new URL(path,'http://demo.local'),route=url.pathname,query=url.searchParams,method=(options.method||'GET').toUpperCase(),body=await parseBody(options),state=load();
@@ -68,6 +141,8 @@ export async function handleDemoRequest(path,options={}){
   if(route==='/analytics/spending-breakdown')return breakdown(state,query.get('month')||CURRENT_MONTH);
   if(route==='/analytics/trends')return trends(state);
   if(route==='/analytics/forecast'){const s=summary(state),remainingPlanSpend=Math.min(4000,s.availableCash),closing=Math.max(0,s.availableCash-remainingPlanSpend);return {month:CURRENT_MONTH,asOf:'2026-12-08',currentActualCash:s.actualCashBalance,expectedRemainingIncome:0,predictedRemainingExpenses:remainingPlanSpend,predictedMonthEndCash:Math.round(closing),shortageRisk:closing<1000?'moderate':'low',method:'synthetic demo estimate',assumptions:['Uses synthetic transactions in this browser.','Assumes ₹4,000 of planned spending remains this month.'],dataQuality:[]};}
+  if(route==='/analytics/cash-flow-timeline')return buildDemoTimeline(state,query.get('month')||CURRENT_MONTH);
+  if(route==='/analytics/insights')return buildDemoInsights(state,query.get('month')||CURRENT_MONTH);
   if(route==='/analytics/anomalies')return [];
   if(route==='/analytics/impulse'){const rows=state.transactions.filter(t=>t.type==='expense'&&(!query.get('month')||monthOf(t.date)===query.get('month'))),flagged=rows.filter(t=>t.spendingIntent==='impulse').map(t=>({transactionId:t.id,description:t.description,amount:Number(t.amount),category:t.category,date:t.date,triggers:['self_reported_impulse_demo'],impulseScore:100,spendingIntent:t.spendingIntent})),total=flagged.reduce((sum,t)=>sum+t.amount,0),discretionary=rows.filter(t=>['food','entertainment','shopping','subscriptions','personal care','other'].includes(t.category)).reduce((sum,t)=>sum+Number(t.amount),0);return {month:query.get('month')||CURRENT_MONTH,items:flagged,total,discretionarySpend:discretionary,discretionarySharePercent:discretionary?Number((total/discretionary*100).toFixed(1)):0,evaluation:{labeledFlagCount:flagged.length,impulseLabelsAmongFlags:flagged.length,precision:flagged.length?1:null,note:'Local demo data only; this is not API evaluation.'},method:'demo_user_labels_only',syntheticModelNotice:'This browser workspace contains illustrative sample data only.'};}
   if(route==='/analytics/spending-intent'){const rows=state.transactions.filter(t=>t.type==='expense'&&(!query.get('month')||monthOf(t.date)===query.get('month')));return {counts:{planned:rows.filter(t=>t.spendingIntent==='planned').length,impulse:rows.filter(t=>t.spendingIntent==='impulse').length,unlabeled:rows.filter(t=>!t.spendingIntent).length}};}
@@ -90,7 +165,9 @@ export async function handleDemoRequest(path,options={}){
   if(route==='/savings/rules'&&method==='GET')return state.rules;
   if(route==='/savings/rules'&&method==='PUT'){state.rules={...state.rules,...body};save(state);return state.rules;}
   if(route==='/savings/allocations'&&method==='POST'){const goal=state.goals.find(x=>x.id===body.goalId),amount=Number(body.amount);if(!goal||amount<=0)throw new Error('Choose a goal and enter a positive allocation.');if(goal.savedAmount+amount>goal.targetAmount)throw new Error('This allocation is higher than the amount remaining for the goal.');goal.savedAmount+=amount;state.savingsBalance+=amount;state.monthlyAllocated=(state.monthlyAllocated||0)+amount;save(state);return {goal,reservedSavings:state.savingsBalance,entry:{amount,type:'allocation',source:body.source||'manual'}};}
+  if(route==='/savings/automation-safety'&&method==='GET')return buildDemoAutomationSafety(state,query);
   if(route==='/financial-health')return {score:78,overallScore:78,rating:'good',components:[{name:'Spending consistency',score:82},{name:'Savings performance',score:71},{name:'Available liquidity',score:76},{name:'Budget discipline',score:84}],missingComponents:[],recommendations:['Your score is good (78/100). Focus first on savings performance (71/100).','Keep building a cash buffer']};
+  if(route==='/financial-health/history'){const history=[{month:'2026-07',label:'Jul 2026',score:58,rating:'fair',availableWeight:90,components:{budgetAdherence:{score:60,weight:25},savingsConsistency:{score:50,weight:25},expenseStability:{score:62,weight:20},emergencyLiquidity:{score:60,weight:20}}},{month:'2026-08',label:'Aug 2026',score:63,rating:'good',availableWeight:90,components:{budgetAdherence:{score:66,weight:25},savingsConsistency:{score:55,weight:25},expenseStability:{score:68,weight:20},emergencyLiquidity:{score:63,weight:20}}},{month:'2026-09',label:'Sep 2026',score:61,rating:'good',availableWeight:90,components:{budgetAdherence:{score:62,weight:25},savingsConsistency:{score:58,weight:25},expenseStability:{score:60,weight:20},emergencyLiquidity:{score:65,weight:20}}},{month:'2026-10',label:'Oct 2026',score:69,rating:'good',availableWeight:90,components:{budgetAdherence:{score:72,weight:25},savingsConsistency:{score:65,weight:25},expenseStability:{score:70,weight:20},emergencyLiquidity:{score:68,weight:20}}},{month:'2026-11',label:'Nov 2026',score:73,rating:'good',availableWeight:90,components:{budgetAdherence:{score:76,weight:25},savingsConsistency:{score:68,weight:25},expenseStability:{score:75,weight:20},emergencyLiquidity:{score:72,weight:20}}},{month:'2026-12',label:'Dec 2026',score:78,rating:'good',availableWeight:90,components:{budgetAdherence:{score:84,weight:25},savingsConsistency:{score:71,weight:25},expenseStability:{score:82,weight:20},emergencyLiquidity:{score:76,weight:20}}}];return {months:6,asOf:'2026-12-08T12:00:00.000Z',history,deltaFromPrevious:5,trendDirection:'improving',bestMonth:{month:'2026-12',label:'Dec 2026',score:78},averageScore:67,methodology:'Synthetic demo financial health history.'};}
   if(route==='/risk/liquidity'){const s=summary(state),plannedBills=sum(state.upcoming,x=>x.amount),averageDailySpend=s.actualExpenses?Number((s.actualExpenses/30).toFixed(2)):null;return {actualCash:s.actualCashBalance,reservedSavings:s.reservedSavings,upcomingEssentialExpenses:s.upcomingEssentialExpenses,upcomingPlannedBills:plannedBills,availableToSpend:Math.max(0,s.availableCash-plannedBills),averageDailySpend,runwayDays:averageDailySpend&&s.availableCash!=null?Number((s.availableCash/averageDailySpend).toFixed(1)):null,status:'stable'};}
   if(route==='/investment-holdings'&&method==='GET')return state.holdings;
   if(route==='/investment-holdings'&&method==='POST'){const item={...body,id:id('demo-holding')};state.holdings.push(item);save(state);return item;}

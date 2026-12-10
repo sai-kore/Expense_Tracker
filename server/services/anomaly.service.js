@@ -159,6 +159,16 @@ async function findAnomalies(userId, query) {
   const { page, limit, skip } = parsePagination(query);
   const dataQuality = baselineMap.size ? [] : ['insufficient_history'];
   candidates.sort((a, b) => b.date.localeCompare(a.date) || a.transactionId.localeCompare(b.transactionId));
+  const usefulCount = candidates.filter((item) => item.feedback === 'useful').length;
+  const incorrectCount = candidates.filter((item) => item.feedback === 'incorrect').length;
+  const reviewedCount = usefulCount + incorrectCount;
+  const feedbackSummary = {
+    useful: usefulCount,
+    incorrect: incorrectCount,
+    unreviewed: candidates.length - reviewedCount,
+    totalFlagged: candidates.length,
+    precision: reviewedCount > 0 ? Number((usefulCount / reviewedCount).toFixed(4)) : null,
+  };
   return {
     items: candidates.slice(skip, skip + limit),
     pagination: paginationMeta(page, limit, candidates.length),
@@ -168,6 +178,8 @@ async function findAnomalies(userId, query) {
       categoriesWithBaseline: baselineMap.size,
       mlModelStatus: modelServiceStatus,
       modelPredictionMethods,
+      feedbackSummary,
+      disclaimer: 'An unusual-spending flag is a review prompt, not fraud or a confirmed impulse purchase.',
     },
   };
 }

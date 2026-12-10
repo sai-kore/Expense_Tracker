@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, ArrowRight, Coins, Lightbulb, PiggyBank, Plus, Settings, Target, TrendingUp, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Coins, Lightbulb, PiggyBank, Plus, Settings, Shield, ShieldAlert, Target, TrendingUp, X } from 'lucide-react';
 import { Line, LineChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from './services/api.js';
 
@@ -65,12 +65,14 @@ export default function SavingsScreen() {
   const [form, setForm] = useState({ name: '', targetAmount: '', deadline: '' });
   const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const [safetyData, setSafetyData] = useState(null);
+  const [safetyFilter, setSafetyFilter] = useState('all');
 
   async function load() {
     setLoading(true);
     setLoadError('');
-    const results = await Promise.allSettled([api.savings(), api.goals(), api.rules(), api.profile()]);
-    const [overviewResult, goalsResult, rulesResult, profileResult] = results;
+    const results = await Promise.allSettled([api.savings(), api.goals(), api.rules(), api.profile(), api.automationSafety()]);
+    const [overviewResult, goalsResult, rulesResult, profileResult, safetyResult] = results;
     setOverviewLoaded(overviewResult.status === 'fulfilled');
     setGoalsLoaded(goalsResult.status === 'fulfilled');
     setOverview(overviewResult.status === 'fulfilled' ? overviewResult.value : null);
@@ -94,7 +96,8 @@ export default function SavingsScreen() {
       setWeeklyContributionAmount('');
     }
     setProfile(profileResult.status === 'fulfilled' ? profileResult.value : null);
-    const failed = results.filter(result => result.status === 'rejected').length;
+    setSafetyData(safetyResult.status === 'fulfilled' ? safetyResult.value : null);
+    const failed = results.slice(0, 4).filter(result => result.status === 'rejected').length;
     if (failed) {
       setLoadError(failed === results.length
         ? 'Savings data could not be loaded. Please try again.'
@@ -300,6 +303,119 @@ export default function SavingsScreen() {
       <Box className="streak-card"><Activity/><h3>Low-Spending Streak</h3><strong>{demoWorkspace ? '7 Days' : '—'}</strong><p>{demoWorkspace ? 'Synthetic sample streak. Keep building steady habits.' : 'A spending streak is not available from your current account data.'}</p></Box>
       <Box><h3>Savings Insights</h3><SavingsInsight icon={goalProgress === 100 ? <Target/> : <TrendingUp/>} title={insightTitle} description={insightDescription}/>{contributionProgress != null && <SavingsInsight icon={<Lightbulb/>} title={contributionProgress >= 100 ? 'Monthly savings target met' : contributionProgress > 0 ? 'Monthly contribution in progress' : 'No monthly contribution yet'} description={`${cash(monthlyContribution)} allocated toward ${cash(contributionTarget)} this month.`}/>}</Box>
     </div>
+
+    {safetyData && (
+      <Box id="automation-safety" className="safety-dashboard-box">
+        <div className="box-head">
+          <div>
+            <h3>Savings Automation Safety Dashboard</h3>
+            <p className="muted-copy">Live guardrail checks and why each automatic allocation was allowed or skipped.</p>
+          </div>
+          <div className="safety-summary-pills">
+            <span className="safety-pill allowed"><CheckCircle2 size={13}/> {safetyData.summary?.allowedCount ?? 0} allowed</span>
+            <span className="safety-pill skipped"><AlertTriangle size={13}/> {safetyData.summary?.skippedCount ?? 0} skipped</span>
+          </div>
+        </div>
+
+        <div className="safety-guardrails-grid">
+          <div className="safety-meter-card">
+            <small>Safe Automation Headroom</small>
+            <strong>{cash(safetyData.guardrails?.maxSafeForAutomation)}</strong>
+            <span>After {cash(safetyData.guardrails?.upcomingEssentialExpenses)} essentials &amp; reserves</span>
+          </div>
+          <div className="safety-meter-card">
+            <small>Daily Automation Cap</small>
+            <strong>{cash(safetyData.guardrails?.dailyUsed)} / {cash(safetyData.guardrails?.dailyLimit)}</strong>
+            <Progress value={safetyData.guardrails?.dailyLimit > 0 ? (safetyData.guardrails.dailyUsed / safetyData.guardrails.dailyLimit) * 100 : 0}/>
+            <span>{cash(safetyData.guardrails?.dailyRemaining)} remaining today</span>
+          </div>
+          <div className="safety-meter-card">
+            <small>Monthly Automation Cap</small>
+            <strong>{cash(safetyData.guardrails?.monthlyUsed)} / {cash(safetyData.guardrails?.monthlyLimit)}</strong>
+            <Progress value={safetyData.guardrails?.monthlyLimit > 0 ? (safetyData.guardrails.monthlyUsed / safetyData.guardrails.monthlyLimit) * 100 : 0}/>
+            <span>{cash(safetyData.guardrails?.monthlyRemaining)} remaining this month</span>
+          </div>
+          <div className="safety-meter-card">
+            <small>Target Automation Goal</small>
+            <strong>{safetyData.activeGoal ? safetyData.activeGoal.name : 'Not configured'}</strong>
+            <span>{safetyData.activeGoal ? `${cash(safetyData.activeGoal.remainingAmount)} left to target` : 'Select an active goal in rules'}</span>
+          </div>
+        </div>
+
+        <div className="safety-readiness-row">
+          {[
+            ['roundUp', 'Round-Up Rule'],
+            ['lowSpendStreak', 'Low-Spend Streak'],
+            ['weeklyContribution', 'Weekly Contribution'],
+          ].map(([key, title]) => {
+            const info = safetyData.ruleReadiness?.[key] || { status: 'disabled', blockerMessage: 'Unavailable' };
+            return (
+              <div key={key} className={`safety-readiness-chip status-${info.status}`}>
+                <div>
+                  <b>{title}</b>
+                  <span className={`safety-status-tag ${info.status}`}>{info.status}</span>
+                </div>
+                <small>{info.blockerMessage}</small>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="safety-log-header">
+          <h4>Recent Automation Decisions</h4>
+          <div className="safety-filter-tabs">
+            {[['all', 'All'], ['allowed', 'Allowed'], ['skipped', 'Skipped']].map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={`safety-filter-btn ${safetyFilter === val ? 'active' : ''}`}
+                onClick={() => setSafetyFilter(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(() => {
+          const visibleLogs = (safetyData.logs || []).filter(item => safetyFilter === 'all' || item.status === safetyFilter);
+          if (!visibleLogs.length) {
+            return <div className="screen-empty compact">No {safetyFilter === 'all' ? '' : `${safetyFilter} `}automation evaluations recorded yet.</div>;
+          }
+          return (
+            <div className="safety-log-list">
+              {visibleLogs.map(log => (
+                <div key={log.id} className={`safety-log-row status-${log.status}`}>
+                  <span className={`safety-log-icon ${log.status}`}>
+                    {log.status === 'allowed' ? <CheckCircle2 size={16}/> : <ShieldAlert size={16}/>}
+                  </span>
+                  <div className="safety-log-body">
+                    <div className="safety-log-top">
+                      <b>{log.ruleType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</b>
+                      <span className={`safety-status-tag ${log.status}`}>{log.status}</span>
+                      {log.goalName && <small className="safety-goal-chip">{log.goalName}</small>}
+                      <small className="safety-log-time">{new Date(log.evaluatedAt).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
+                    </div>
+                    <p>{log.reasonMessage}</p>
+                    {log.safetySnapshot && (
+                      <div className="safety-snapshot-meta">
+                        <span>Safe cash: {cash(log.safetySnapshot.maxSafeForAutomation)}</span>
+                        <span>Daily cap: {cash(log.safetySnapshot.dailyUsed)}/{cash(log.safetySnapshot.dailyLimit)}</span>
+                        <span>Monthly cap: {cash(log.safetySnapshot.monthlyUsed)}/{cash(log.safetySnapshot.monthlyLimit)}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="safety-log-amount">
+                    <strong>{log.status === 'allowed' ? `+${cash(log.allocatedAmount)}` : cash(log.attemptedAmount)}</strong>
+                    <small>{log.status === 'allowed' ? 'Earmarked' : 'Attempted'}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </Box>
+    )}
     {modal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setModal(false)}><section className="modal screen-modal" role="dialog" aria-modal="true" aria-labelledby="create-goal-title"><div className="modal-head"><h3 id="create-goal-title">Add Savings Goal</h3><button className="icon-btn" onClick={() => setModal(false)} aria-label="Close"><X/></button></div><form className="modal-form" onSubmit={create}><label>Goal name<input required minLength="2" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })}/></label><label>Target amount<input type="number" min="1" step="0.01" required value={form.targetAmount} onChange={event => setForm({ ...form, targetAmount: event.target.value })}/></label><label>Target date<input type="date" value={form.deadline} onChange={event => setForm({ ...form, deadline: event.target.value })}/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-outline" onClick={() => setModal(false)}>Cancel</button><button className="btn btn-primary">Create Goal</button></div></form></section></div>}
     {allocating && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setAllocating(null)}><section className="modal screen-modal" role="dialog" aria-modal="true" aria-labelledby="allocate-title"><div className="modal-head"><h3 id="allocate-title">Add savings to {allocating.name}</h3><button className="icon-btn" onClick={() => setAllocating(null)} aria-label="Close"><X/></button></div><form className="modal-form" onSubmit={allocate}><label>Amount to earmark<input autoFocus type="number" min="0.01" step="0.01" required value={allocationAmount} onChange={event => setAllocationAmount(event.target.value)} placeholder="e.g. 250"/></label><p className="data-note">This updates your virtual savings ledger only. It does not move money from a bank account.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-outline" onClick={() => setAllocating(null)}>Cancel</button><button className="btn btn-primary">Add allocation</button></div></form></section></div>}
   </>;

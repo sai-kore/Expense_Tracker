@@ -78,4 +78,11 @@ module.exports = {
   listEntries: { query: entriesQuery },
   getEntry: { params: z.object({ id: objectIdSchema }).strict(), query: z.object({}).strict(), body: z.object({}).strict() },
   streakCheck: { query: z.object({}).strict(), body: z.object({}).strict() },
+  automationSafety: {
+    query: z.object({
+      status: z.enum(['allowed', 'skipped']).optional(),
+      ruleType: z.enum(['round_up', 'low_spend_streak', 'weekly_contribution']).optional(),
+      limit: z.coerce.number().int().min(1).max(50).optional(),
+    }).strict(),
+  },
 };

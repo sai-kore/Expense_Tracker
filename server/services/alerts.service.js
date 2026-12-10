@@ -59,6 +59,8 @@ async function syncGeneratedAlerts(userId) {
 
   const anomalyResult = await anomalyService.findAnomalies(userId, { month, page: 1, limit: 100 });
   for (const anomaly of anomalyResult.items) {
+    if (anomaly.feedback === 'incorrect') continue;
+    if (anomaly.severity === 'low' && (anomaly.signals || []).length < 2) continue;
     candidates.push({
       dedupeKey: `unusual-spend:${anomaly.transactionId}`, type: 'unusual_spend', severity: anomaly.severity,
       title: 'Unusual spending pattern', message: anomaly.reason,

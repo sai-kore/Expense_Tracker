@@ -54,19 +54,31 @@ async function budgetAdherence(userId, month, timezone) {
   return { score: scores.reduce((sum, value) => sum + value, 0) / scores.length, overages };
 }
 
-async function monthlySavingsConsistency(userId, profile, month, timezone) {
+async function monthlySavingsConsistency(userId, profile, month, timezone, asOf = new Date()) {
   if (!profile || profile.savingsTargetPaise <= 0) return null;
   const windows = monthWindow(month, timezone);
-  const totals = await Promise.all(windows.map(async (window) => {
+  const today = expensesService.localDateString(asOf, timezone);
+  const currentMonth = today.slice(0, 7);
+  const ratios = await Promise.all(windows.map(async (window) => {
+    if (window.month > currentMonth) return null;
+    const isCurrentMonth = window.month === currentMonth;
+    const daysInMonth = new Date(Date.UTC(Number(window.month.slice(0, 4)), Number(window.month.slice(5, 7)), 0)).getUTCDate();
+    const elapsedDays = isCurrentMonth ? Number(today.slice(-2)) : daysInMonth;
+    const endExclusive = isCurrentMonth
+      ? dateRangeForLocalDay(today, timezone).endExclusive
+      : window.endExclusive;
     const rows = await SavingsEntry.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId), createdAt: { $gte: window.start, $lt: window.endExclusive } } },
+      { $match: { userId: new mongoose.Types.ObjectId(userId), createdAt: { $gte: window.start, $lt: endExclusive } } },
       { $group: { _id: '$kind', totalPaise: { $sum: '$amountPaise' } } },
     ]);
     const byKind = Object.fromEntries(rows.map((row) => [row._id, row.totalPaise]));
-    return Math.max(0, (byKind.allocation || 0) - (byKind.release || 0));
+    const netSavedPaise = Math.max(0, (byKind.allocation || 0) - (byKind.release || 0));
+    const targetPaise = (profile.savingsTargetPaise * elapsedDays) / daysInMonth;
+    return targetPaise > 0 ? Math.min(1, netSavedPaise / targetPaise) : null;
   }));
-  const ratios = totals.map((amount) => Math.min(1, amount / profile.savingsTargetPaise));
-  return ratios.reduce((sum, value) => sum + value, 0) / ratios.length * 100;
+  const observed = ratios.filter((value) => value !== null);
+  if (!observed.length) return null;
+  return (observed.reduce((sum, value) => sum + value, 0) / observed.length) * 100;
 }
 
 async function expenseStability(userId, month, timezone, asOf = new Date()) {
@@ -139,7 +151,7 @@ async function getFinancialHealth(userId, requestedMonth) {
   const month = requestedMonth || expensesService.localDateString(asOf, timezone).slice(0, 7);
   const [budget, savingsScore, stabilityScore, liquidity, latestSimulation] = await Promise.all([
     budgetAdherence(userId, month, timezone),
-    monthlySavingsConsistency(userId, profile, month, timezone),
+    monthlySavingsConsistency(userId, profile, month, timezone, asOf),
     expenseStability(userId, month, timezone, asOf),
     riskService.getLiquidity(userId, { horizonDays: 30 }),
     InvestmentSimulation.findOne({ userId }).sort({ createdAt: -1, _id: -1 }).lean(),
@@ -174,4 +186,129 @@ async function getFinancialHealth(userId, requestedMonth) {
   };
 }
 
-module.exports = { getFinancialHealth, ratingFor, recommendationsFor, budgetAdherence, monthlySavingsConsistency, expenseStability, WEIGHTS };
+function summarizeHealthTrend(history = []) {
+  const scored = history.filter((item) => item.score !== null && item.score !== undefined);
+  if (!scored.length) {
+    return {
+      deltaFromPrevious: null,
+      trendDirection: 'insufficient_data',
+      bestMonth: null,
+      averageScore: null,
+    };
+  }
+  const latest = scored[scored.length - 1];
+  const previous = scored.length >= 2 ? scored[scored.length - 2] : null;
+  const deltaFromPrevious = previous ? latest.score - previous.score : null;
+  let trendDirection = 'stable';
+  if (deltaFromPrevious === null) trendDirection = 'insufficient_data';
+  else if (deltaFromPrevious >= 3) trendDirection = 'improving';
+  else if (deltaFromPrevious <= -3) trendDirection = 'declining';
+
+  const best = scored.reduce((top, item) => (item.score > top.score ? item : top), scored[0]);
+  const averageScore = Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length);
+  return {
+    deltaFromPrevious,
+    trendDirection,
+    bestMonth: { month: best.month, label: best.label, score: best.score },
+    averageScore,
+  };
+}
+
+async function historicalEmergencyLiquidity(userId, profile, month, timezone) {
+  if (!profile || profile.openingBalancePaise === undefined || !profile.openingBalanceAsOf) return null;
+  const range = monthRangeForTimezone(month, timezone);
+  const monthEndAsOf = new Date(range.endExclusive.getTime() - 1);
+  if (new Date(profile.openingBalanceAsOf) > monthEndAsOf) return null;
+
+  const [actualCashPaise, reservedRows, expenseSums] = await Promise.all([
+    forecastService.getActualCash(userId, profile, timezone, monthEndAsOf),
+    SavingsEntry.aggregate([
+      { $match: { userId: new mongoose.Types.ObjectId(userId), createdAt: { $lt: range.endExclusive } } },
+      { $group: { _id: null, balancePaise: { $sum: { $cond: [{ $eq: ['$kind', 'allocation'] }, '$amountPaise', { $multiply: ['$amountPaise', -1] }] } } } },
+    ]),
+    forecastService.transactionSums(userId, range.start, range.endExclusive, 'expense'),
+  ]);
+  if (actualCashPaise === null) return null;
+  const reservedPaise = Math.max(0, reservedRows[0]?.balancePaise || 0);
+  const availableCashPaise = Math.max(0, actualCashPaise - reservedPaise);
+  const daysInMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  const expense = expenseSums.expense;
+  if (!expense || expense.count < 2 || expense.totalPaise <= 0) return null;
+  const dailyPaise = expense.totalPaise / daysInMonth;
+  if (dailyPaise <= 0) return null;
+  const runwayDays = availableCashPaise / dailyPaise;
+  return Math.min(100, (runwayDays / 30) * 100);
+}
+
+async function getFinancialHealthHistory(userId, monthsCount = 6) {
+  const count = Math.min(12, Math.max(2, Number(monthsCount) || 6));
+  const profile = await Profile.findOne({ userId }).lean();
+  const timezone = profile?.timezone || DEFAULT_TIMEZONE;
+  const now = new Date();
+  const currentMonth = expensesService.localDateString(now, timezone).slice(0, 7);
+  const endSerial = forecastService.monthSerial(currentMonth);
+  const months = Array.from({ length: count }, (_item, index) => forecastService.monthFromSerial(endSerial - (count - 1) + index));
+
+  const history = await Promise.all(months.map(async (month) => {
+    const label = new Date(`${month}-01T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    if (month === currentMonth) {
+      const current = await getFinancialHealth(userId, currentMonth);
+      return {
+        month,
+        label,
+        score: current.score,
+        rating: current.rating,
+        availableWeight: current.availableWeight,
+        components: current.components,
+      };
+    }
+
+    const range = monthRangeForTimezone(month, timezone);
+    const monthEndAsOf = new Date(range.endExclusive.getTime() - 1);
+    const [budget, savingsScore, stabilityScore, liquidityScore] = await Promise.all([
+      budgetAdherence(userId, month, timezone),
+      monthlySavingsConsistency(userId, profile, month, timezone, monthEndAsOf),
+      expenseStability(userId, month, timezone, monthEndAsOf),
+      historicalEmergencyLiquidity(userId, profile, month, timezone),
+    ]);
+
+    const components = {};
+    addComponent(components, 'budgetAdherence', budget.score);
+    addComponent(components, 'savingsConsistency', savingsScore);
+    addComponent(components, 'expenseStability', stabilityScore);
+    addComponent(components, 'emergencyLiquidity', liquidityScore);
+    const availableWeight = Object.values(components).reduce((sum, component) => sum + component.weight, 0);
+    const score = availableWeight === 0
+      ? null
+      : Math.round(Object.entries(components).reduce((sum, [name, component]) => sum + component.score * WEIGHTS[name], 0) / availableWeight);
+    return {
+      month,
+      label,
+      score,
+      rating: ratingFor(score),
+      availableWeight,
+      components,
+    };
+  }));
+
+  const summary = summarizeHealthTrend(history);
+  return {
+    months: count,
+    asOf: now.toISOString(),
+    history,
+    ...summary,
+    methodology: 'Monthly scores are reconstructed from your recorded budgets, transactions, savings entries, and end-of-month cash where opening balance dates allow. Available component weights are renormalized.',
+  };
+}
+
+module.exports = {
+  getFinancialHealth,
+  getFinancialHealthHistory,
+  summarizeHealthTrend,
+  ratingFor,
+  recommendationsFor,
+  budgetAdherence,
+  monthlySavingsConsistency,
+  expenseStability,
+  WEIGHTS,
+};

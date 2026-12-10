@@ -24,17 +24,15 @@ function isConfigured() {
 }
 
 function toServiceTransaction(transaction, timezone, includeId = false) {
-  const date = expensesService.localDateString(new Date(transaction.date), timezone);
+  const purchaseDate = new Date(transaction.date);
+  const date = expensesService.localDateString(purchaseDate, timezone);
   let timestamp = `${date}T12:00:00`;
-  if (transaction.createdAt) {
-    const createdAt = new Date(transaction.createdAt);
-    if (Number.isFinite(createdAt.getTime()) && expensesService.localDateString(createdAt, timezone) === date) {
-      const parts = new Intl.DateTimeFormat('en-GB', {
-        timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-      }).formatToParts(createdAt);
-      const clock = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
-      timestamp = `${date}T${clock.hour}:${clock.minute}:${clock.second}.${String(createdAt.getMilliseconds()).padStart(3, '0')}`;
-    }
+  if (transaction.hasPurchaseTime && Number.isFinite(purchaseDate.getTime())) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(purchaseDate);
+    const clock = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+    timestamp = `${date}T${clock.hour}:${clock.minute}:${clock.second}.${String(purchaseDate.getMilliseconds()).padStart(3, '0')}`;
   }
   return {
     ...(includeId ? { transaction_id: String(transaction._id) } : {}),

@@ -41,6 +41,8 @@ module.exports = {
   spendingBreakdown: { query: summaryQuery },
   trends: { query: trendsQuery },
   forecast: { query: summaryQuery },
+  cashFlowTimeline: { query: summaryQuery },
+  insights: { query: summaryQuery },
   anomalies: { query: anomalyQuery },
   anomalyFeedback: { params: anomalyFeedbackParams, body: anomalyFeedbackBody },
   impulse: { query: summaryQuery },
