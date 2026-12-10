@@ -3,8 +3,6 @@ const { monthSchema, pageSchema, limitSchema } = require('./common.validator');
 const { parseCalendarDate } = require('../utils/date');
 
 const dateSchema = z.string().refine((value) => { try { parseCalendarDate(value); return true; } catch { return false; } }, 'Must be a valid YYYY-MM-DD date');
-const anomalyFeedbackParams = z.object({ transactionId: z.string().regex(/^[a-f\d]{24}$/i) }).strict();
-const anomalyFeedbackBody = z.object({ feedback: z.enum(['useful', 'incorrect']) }).strict();
 const summaryQuery = z.object({ month: monthSchema.optional() }).strict();
 const trendsQuery = z.object({
   from: monthSchema.optional(),
@@ -42,7 +40,6 @@ module.exports = {
   trends: { query: trendsQuery },
   forecast: { query: summaryQuery },
   anomalies: { query: anomalyQuery },
-  anomalyFeedback: { params: anomalyFeedbackParams, body: anomalyFeedbackBody },
   impulse: { query: summaryQuery },
   spendingIntent: { query: summaryQuery },
   upcoming: { query: upcomingQuery },

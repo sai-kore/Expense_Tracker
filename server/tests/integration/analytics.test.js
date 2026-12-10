@@ -36,19 +36,6 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
     expect(trends.body.data[2]).toMatchObject({ month, actualIncome: 500, actualExpenses: 100, net: 400 });
   });
 
-  test('anomaly feedback is user-scoped and validates allowed feedback values', async () => {
-    const owner = await authenticatedAgent();
-    const other = await authenticatedAgent();
-    const transaction = await Transaction.create({
-      userId: owner.userId, description: 'Flagged expense', amountPaise: 1000,
-      type: 'expense', category: 'food', date: eventDate(currentMonth()), source: 'manual',
-    });
-    const path = `/api/v1/analytics/anomalies/${String(transaction._id)}/feedback`;
-    await owner.agent.patch(path).send({ feedback: 'useful' }).expect(200);
-    await other.agent.patch(path).send({ feedback: 'incorrect' }).expect(404);
-    await owner.agent.patch(path).send({ feedback: 'fraud' }).expect(422);
-  });
-
   test('summarizes self-reported planned and impulse labels without inferring intent', async () => {
     const { agent } = await authenticatedAgent();
     const month = currentMonth();
@@ -99,30 +86,17 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
     await Transaction.create({ userId, description: 'Allowance', amountPaise: 100000, type: 'income', category: 'allowance', date: eventDate(month, 2), source: 'manual' });
     await Transaction.create({ userId, description: 'Lunch', amountPaise: 10000, type: 'expense', category: 'food', date: eventDate(month, 3), source: 'manual' });
 
-    const previousUrl = process.env.ML_SERVICE_URL;
-    const previousFetch = global.fetch;
-    process.env.ML_SERVICE_URL = 'http://127.0.0.1:8001';
-    global.fetch = jest.fn().mockRejectedValue(new Error('local ML service is offline'));
-    try {
-      const response = await agent.get(`/api/v1/analytics/forecast?month=${month}`).expect(200);
-      expect(response.body.data).toMatchObject({
-        month, currentActualCash: 50600, expectedRemainingIncome: 9000,
-        shortageRisk: 'low', method: 'three_month_average_daily_spend',
-        projectionMethod: 'calculated_cash_flow', predictionSource: 'formula',
-        fallbackMethod: 'three_month_average_daily_spend', modelMethod: null,
-        mlModelStatus: 'unavailable',
-      });
-      expect(response.body.data.predictedRemainingExpenses).toBeGreaterThanOrEqual(5000);
-      expect(response.body.data.predictedMonthEndCash).toBeCloseTo(50600 + 9000 - response.body.data.predictedRemainingExpenses, 2);
-      expect(response.body.data.assumptions.join(' ')).toContain('upcoming essential fixed plans');
-      expect(response.body.data.assumptions.join(' ')).toContain('three_month_average_daily_spend');
-      expect(await Profile.findOne({ userId }).then((doc) => doc.openingBalancePaise)).toBe(5000000);
-      await agent.get(`/api/v1/analytics/forecast?month=${shiftMonth(month, -1)}`).expect(422);
-    } finally {
-      global.fetch = previousFetch;
-      if (previousUrl === undefined) delete process.env.ML_SERVICE_URL;
-      else process.env.ML_SERVICE_URL = previousUrl;
-    }
+    const response = await agent.get(`/api/v1/analytics/forecast?month=${month}`).expect(200);
+    expect(response.body.data).toMatchObject({
+      month, currentActualCash: 50600, expectedRemainingIncome: 9000,
+      shortageRisk: 'low', method: 'three_month_average_daily_spend',
+    });
+    expect(response.body.data.predictedRemainingExpenses).toBeGreaterThanOrEqual(5000);
+    expect(response.body.data.predictedMonthEndCash).toBeCloseTo(50600 + 9000 - response.body.data.predictedRemainingExpenses, 2);
+    expect(response.body.data.assumptions.join(' ')).toContain('upcoming essential fixed plans');
+    expect(response.body.data.assumptions.join(' ')).toContain('three_month_average_daily_spend');
+    expect(await Profile.findOne({ userId }).then((doc) => doc.openingBalancePaise)).toBe(5000000);
+    await agent.get(`/api/v1/analytics/forecast?month=${shiftMonth(month, -1)}`).expect(422);
   });
 
   test('uses the experimental synthetic forecast for discretionary spend and keeps unpaid bills separate', async () => {
@@ -146,11 +120,6 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
     try {
       const response = await agent.get(`/api/v1/analytics/forecast?month=${month}`).expect(200);
       expect(response.body.data.method).toBe('random_forest_discretionary_spend');
-      expect(response.body.data).toMatchObject({
-        projectionMethod: 'calculated_cash_flow', predictionSource: 'machine_learning',
-        modelMethod: 'random_forest', fallbackMethod: null, mlModelStatus: 'available',
-        discretionarySpendingForecast: { method: 'random_forest', predictedDailySpend: 100 },
-      });
       expect(response.body.data.dataQuality).toContain('synthetic_model_estimate');
       expect(response.body.data.predictedRemainingExpenses).toBeGreaterThanOrEqual(3000);
       expect(response.body.data.assumptions.join(' ')).toContain('trained and evaluated on synthetic data');
@@ -173,18 +142,8 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
     await Transaction.create({ userId, description: 'Large food purchase', amountPaise: 50000, type: 'expense', category: 'food', date: eventDate(month, 4), source: 'manual' });
     const anomalies = await agent.get(`/api/v1/analytics/anomalies?month=${month}`).expect(200);
     expect(anomalies.body.data).toHaveLength(1);
-    expect(anomalies.body.data[0]).toMatchObject({
-      amount: 500, category: 'food', severity: 'high', baselineAmount: 100,
-      method: 'explainable_rules', feedback: null,
-    });
+    expect(anomalies.body.data[0]).toMatchObject({ amount: 500, category: 'food', severity: 'high', baselineAmount: 100 });
     expect(anomalies.body.data[0].reason).toContain('recent 3-month average');
-    await agent.patch(`/api/v1/analytics/anomalies/${String(anomalies.body.data[0].transactionId)}/feedback`)
-      .send({ feedback: 'useful' }).expect(200)
-      .then((response) => expect(response.body.data).toMatchObject({
-        transactionId: anomalies.body.data[0].transactionId, feedback: 'useful',
-      }));
-    const savedFeedback = await agent.get(`/api/v1/analytics/anomalies?month=${month}`).expect(200);
-    expect(savedFeedback.body.data[0].feedback).toBe('useful');
 
     const nextMonth = shiftMonth(month, 1);
     const upcoming = await agent.get(`/api/v1/expenses/upcoming?from=${nextMonth}-01&to=${nextMonth}-03&essentialOnly=true`).expect(200);
@@ -254,7 +213,6 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
       json: async () => ({ predictions: [{
         transaction_id: String(transaction._id), is_anomaly: true,
         method: 'isolation_forest', model_eligible: true, score: 0.72,
-        evidence: [{ feature: 'amount_to_category_median', description: 'Amount was 2.2× the recent category median.' }],
       }] }),
     });
     try {
@@ -264,10 +222,8 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
       expect(response.body.data[0]).toMatchObject({
         transactionId: String(transaction._id), modelScore: 0.72,
         signals: ['experimental_isolation_forest'], severity: 'low',
-        method: 'isolation_forest', modelMethod: 'isolation_forest',
       });
       expect(response.body.data[0].reason).toContain('trained on synthetic data');
-      expect(response.body.data[0].reason).toContain('2.2× the recent category median');
       const payload = JSON.parse(global.fetch.mock.calls[0][1].body);
       const coffeeCase = payload.cases.find((item) => item.candidate.transaction_id === String(transaction._id));
       expect(coffeeCase.candidate).not.toHaveProperty('description');
@@ -296,9 +252,7 @@ describe('analytics, forecast, anomalies, and upcoming expenses', () => {
       const response = await agent.get(`/api/v1/analytics/anomalies?month=${month}`).expect(200);
       expect(response.body.meta.mlModelStatus).toBe('unavailable');
       expect(response.body.data).toHaveLength(1);
-      expect(response.body.data[0]).toMatchObject({
-        transactionId: String(transaction._id), method: 'explainable_rules', modelMethod: 'unavailable',
-      });
+      expect(response.body.data[0].transactionId).toBe(String(transaction._id));
       expect(response.body.data[0].signals).toContain('large_amount_vs_category_history');
     } finally {
       global.fetch = previousFetch;

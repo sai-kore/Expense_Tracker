@@ -6,7 +6,6 @@ const Transaction = require('../models/Transaction');
 const Profile = require('../models/Profile');
 const expensesService = require('./expenses.service');
 const forecastService = require('./forecast.service');
-const riskService = require('./risk.service');
 const { rupeesToPaise, paiseToRupees } = require('../utils/money');
 const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone, utcCalendarDate } = require('../utils/date');
 const { parsePagination, paginationMeta } = require('../utils/pagination');
@@ -18,9 +17,6 @@ const DEFAULT_RULES = Object.freeze({
   lowSpendStreakEnabled: false,
   streakDays: 3,
   dailySavingsLimit: 100,
-  monthlySavingsLimit: 3000,
-  weeklyContributionEnabled: false,
-  weeklyContributionAmount: 100,
 });
 const ROUND_UP_STEPS_PAISE = new Set([100, 500, 1000, 5000, 10000]);
 const mutationQueues = new Map();
@@ -65,14 +61,8 @@ function ruleDto(rule) {
     lowSpendStreakEnabled: rule?.lowSpendStreakEnabled ?? DEFAULT_RULES.lowSpendStreakEnabled,
     streakDays: rule?.streakDays ?? DEFAULT_RULES.streakDays,
     dailySavingsLimit: paiseToRupees(rule?.dailySavingsLimitPaise ?? 10000),
-    monthlySavingsLimit: paiseToRupees(rule?.monthlySavingsLimitPaise ?? 300000),
-    weeklyContributionEnabled: rule?.weeklyContributionEnabled ?? DEFAULT_RULES.weeklyContributionEnabled,
-    weeklyContributionAmount: paiseToRupees(rule?.weeklyContributionAmountPaise ?? 10000),
     automationGoalId: rule?.automationGoalId ? String(rule.automationGoalId) : null,
     lowSpendReward: paiseToRupees(rule?.lowSpendRewardPaise ?? 2000),
-    lastEvaluatedAt: rule?.lastEvaluatedAt ? new Date(rule.lastEvaluatedAt).toISOString() : null,
-    lastEvaluatedDate: rule?.lastEvaluatedDate || null,
-    lastEvaluationStatus: rule?.lastEvaluationStatus || null,
   };
 }
 
@@ -81,7 +71,6 @@ function entryDto(entry) {
     id: String(entry._id), goalId: String(entry.goalId), kind: entry.kind,
     amount: paiseToRupees(entry.amountPaise), source: entry.source,
     ...(entry.triggerTransactionId ? { transactionId: String(entry.triggerTransactionId) } : {}),
-    ...(entry.reversedEntryId ? { reversedEntryId: String(entry.reversedEntryId) } : {}),
     createdAt: new Date(entry.createdAt).toISOString(), note: entry.note || '',
   };
 }
@@ -104,13 +93,13 @@ async function totalReserved(userId) {
   return Math.max(0, rows[0]?.balancePaise || 0);
 }
 
-async function getOverview(userId, requestedMonth) {
+async function getOverview(userId) {
   let lowSpendCheck;
   try { lowSpendCheck = await runDailyLowSpendCheck(userId); }
   catch (_error) { lowSpendCheck = { status: 'unavailable' }; }
   const { profile, timezone } = await userContext(userId);
   const now = new Date();
-  const month = requestedMonth || new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit' }).format(now);
+  const month = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit' }).format(now);
   const { start, endExclusive } = monthRangeForTimezone(month, timezone);
   const [reservedPaise, actualCashPaise, goalsCount, monthly] = await Promise.all([
     totalReserved(userId),
@@ -128,7 +117,6 @@ async function getOverview(userId, requestedMonth) {
     goalsCount,
     monthlyAllocated: paiseToRupees(amounts.allocation || 0),
     monthlyReleased: paiseToRupees(amounts.release || 0),
-    monthlyReversed: paiseToRupees(amounts.reversal || 0),
     lowSpendCheck,
   };
 }
@@ -200,91 +188,39 @@ async function putRules(userId, body) {
   const roundUpToPaise = rupeesToPaise(body.roundUpTo);
   if (!ROUND_UP_STEPS_PAISE.has(roundUpToPaise)) throw new HttpError(422, 'VALIDATION_ERROR', 'roundUpTo must be 1, 5, 10, 50, or 100 rupees');
   const dailySavingsLimitPaise = rupeesToPaise(body.dailySavingsLimit, { allowZero: true });
-  const previous = await SavingsRule.findOne({ userId }).lean();
-  const monthlySavingsLimitPaise = rupeesToPaise(
-    body.monthlySavingsLimit ?? paiseToRupees(previous?.monthlySavingsLimitPaise ?? 300000),
-    { allowZero: true },
-  );
-  const weeklyContributionEnabled = body.weeklyContributionEnabled ?? previous?.weeklyContributionEnabled ?? false;
-  const weeklyContributionAmountPaise = rupeesToPaise(
-    body.weeklyContributionAmount ?? paiseToRupees(previous?.weeklyContributionAmountPaise ?? 10000),
-    { allowZero: true },
-  );
-  if (weeklyContributionEnabled && weeklyContributionAmountPaise <= 0) {
-    throw new HttpError(422, 'VALIDATION_ERROR', 'Weekly contribution amount must be greater than zero');
-  }
   const lowSpendRewardPaise = rupeesToPaise(body.lowSpendReward ?? 20);
+  const previous = await SavingsRule.findOne({ userId }).lean();
   let automationGoalId = body.automationGoalId === undefined ? previous?.automationGoalId : body.automationGoalId;
-  const anyAutomationEnabled = body.roundUpEnabled || body.lowSpendStreakEnabled || weeklyContributionEnabled;
-  if (!automationGoalId && anyAutomationEnabled) {
+  if (!automationGoalId && (body.roundUpEnabled || body.lowSpendStreakEnabled)) {
     const defaultGoal = await SavingsGoal.findOne({ userId, status: 'active' }).sort({ createdAt: 1, _id: 1 }).select('_id').lean();
     automationGoalId = defaultGoal?._id;
   }
-  if (anyAutomationEnabled && !automationGoalId) {
+  if ((body.roundUpEnabled || body.lowSpendStreakEnabled) && !automationGoalId) {
     throw new HttpError(422, 'SAVINGS_GOAL_REQUIRED', 'Create an active savings goal before enabling automatic savings rules');
   }
-  if (automationGoalId && anyAutomationEnabled) {
+  if (automationGoalId && (body.roundUpEnabled || body.lowSpendStreakEnabled)) {
     const goal = await SavingsGoal.findOne({ _id: automationGoalId, userId, status: 'active' }).select('_id').lean();
     if (!goal) throw new HttpError(422, 'SAVINGS_GOAL_REQUIRED', 'Choose an active savings goal for automatic allocations');
   }
   const rule = await SavingsRule.findOneAndUpdate(
     { userId },
-    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise, monthlySavingsLimitPaise, weeklyContributionEnabled, weeklyContributionAmountPaise, lowSpendRewardPaise, ...(automationGoalId ? { automationGoalId } : {}) }, ...(automationGoalId ? {} : { $unset: { automationGoalId: 1 } }), $setOnInsert: { userId } },
+    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise, lowSpendRewardPaise, ...(automationGoalId ? { automationGoalId } : {}) }, ...(automationGoalId ? {} : { $unset: { automationGoalId: 1 } }), $setOnInsert: { userId } },
     { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
   ).lean();
   return ruleDto(rule);
 }
 
-async function automatedNetAllocatedInRange(userId, start, endExclusive) {
-  const rows = await SavingsEntry.aggregate([
-    {
-      $match: {
-        userId: new mongoose.Types.ObjectId(userId),
-        createdAt: { $gte: start, $lt: endExclusive },
-        $or: [
-          { kind: 'allocation', source: { $ne: 'manual' } },
-          { kind: 'reversal' },
-        ],
-      },
-    },
-    {
-      $group: {
-        _id: null,
-        totalPaise: {
-          $sum: {
-            $cond: [{ $eq: ['$kind', 'allocation'] }, '$amountPaise', { $multiply: ['$amountPaise', -1] }],
-          },
-        },
-      },
-    },
-  ]);
-  return Math.max(0, rows[0]?.totalPaise || 0);
-}
-
 async function assertAutomatedDailyLimit(userId, timezone, amountPaise, rules) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const { start, endExclusive } = dateRangeForLocalDay(today, timezone);
-  const usedPaise = await automatedNetAllocatedInRange(userId, start, endExclusive);
-  const limitPaise = rules?.dailySavingsLimitPaise ?? 10000;
-  if (amountPaise > Math.max(0, limitPaise - usedPaise)) {
+  const rows = await SavingsEntry.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(userId), kind: 'allocation', source: { $ne: 'manual' }, createdAt: { $gte: start, $lt: endExclusive } } },
+    { $group: { _id: null, totalPaise: { $sum: '$amountPaise' } } },
+  ]);
+  const usedPaise = rows[0]?.totalPaise || 0;
+  if (amountPaise > Math.max(0, rules.dailySavingsLimitPaise - usedPaise)) {
     throw new HttpError(409, 'DAILY_SAVINGS_LIMIT', 'Allocation exceeds the configured daily savings limit');
   }
-}
-
-async function assertAutomatedMonthlyLimit(userId, timezone, amountPaise, rules) {
-  const month = localDateString(new Date(), timezone).slice(0, 7);
-  const { start, endExclusive } = monthRangeForTimezone(month, timezone);
-  const usedPaise = await automatedNetAllocatedInRange(userId, start, endExclusive);
-  const limitPaise = rules?.monthlySavingsLimitPaise ?? 300000;
-  if (amountPaise > Math.max(0, limitPaise - usedPaise)) {
-    throw new HttpError(409, 'MONTHLY_SAVINGS_LIMIT', 'Allocation exceeds the configured monthly savings limit');
-  }
-}
-
-async function safelyAvailableForAutomationPaise(userId) {
-  const liquidity = await riskService.getLiquidity(userId, { horizonDays: 30 });
-  if (liquidity.actualCash === null || liquidity.maxSafeMonthlyInvestment === null) return null;
-  return rupeesToPaise(liquidity.maxSafeMonthlyInvestment, { allowZero: true });
 }
 
 async function autoRoundUpForTransaction(userId, transaction) {
@@ -296,45 +232,34 @@ async function autoRoundUpForTransaction(userId, transaction) {
   if (!amountPaise) return { status: 'not_needed', amount: 0 };
   if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured' };
   return withUserLock(userId, async () => {
-    const existingEntries = await SavingsEntry.find({ userId, triggerTransactionId: transaction._id })
-      .select('_id kind source amountPaise reversedEntryId').lean();
-    const reversedIds = new Set(
-      existingEntries.filter((entry) => entry.kind === 'reversal' && entry.reversedEntryId).map((entry) => String(entry.reversedEntryId)),
-    );
-    const activeRoundUp = existingEntries.find(
-      (entry) => entry.kind === 'allocation' && entry.source === 'round_up' && !reversedIds.has(String(entry._id)),
-    );
-    if (activeRoundUp) {
-      return { status: 'already_allocated', amount: paiseToRupees(activeRoundUp.amountPaise) };
+    if (await SavingsEntry.exists({ userId, triggerTransactionId: transaction._id, source: 'round_up' })) {
+      return { status: 'already_allocated', amount: paiseToRupees(amountPaise) };
     }
-    const roundUpRevision = existingEntries.filter((entry) => entry.kind === 'allocation' && entry.source === 'round_up').length;
     const goal = await SavingsGoal.findOne({ _id: rule.automationGoalId, userId, status: 'active' });
     if (!goal) return { status: 'skipped', reason: 'no_active_goal' };
     const currentSavedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
     if (amountPaise > goal.targetAmountPaise - currentSavedPaise) return { status: 'skipped', reason: 'goal_target_near' };
-    const { timezone } = await userContext(userId);
+    const { profile, timezone } = await userContext(userId);
     const today = localDateString(new Date(), timezone);
     const transactionDay = localDateString(new Date(transaction.date), timezone);
     const earliestEligibleDay = expensesService.addDays(today, -7);
     if (transactionDay < earliestEligibleDay || transactionDay > today) return { status: 'skipped', reason: 'outside_recent_window' };
-    try {
-      await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule);
-      await assertAutomatedMonthlyLimit(userId, timezone, amountPaise, rule);
-    } catch (err) {
+    try { await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule); }
+    catch (err) {
       if (err.code === 'DAILY_SAVINGS_LIMIT') return { status: 'skipped', reason: 'daily_limit' };
-      if (err.code === 'MONTHLY_SAVINGS_LIMIT') return { status: 'skipped', reason: 'monthly_limit' };
       throw err;
     }
-    const safelyAvailablePaise = await safelyAvailableForAutomationPaise(userId);
-    if (safelyAvailablePaise === null) return { status: 'skipped', reason: 'opening_balance_missing' };
-    if (amountPaise > safelyAvailablePaise) {
+    const reservedPaise = await totalReserved(userId);
+    const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
+    if (actualCashPaise === null) return { status: 'skipped', reason: 'opening_balance_missing' };
+    if (amountPaise > Math.max(0, actualCashPaise - reservedPaise)) {
       return { status: 'skipped', reason: 'insufficient_available_cash' };
     }
     let entry;
     try {
       entry = await SavingsEntry.create({
         userId, goalId: goal._id, kind: 'allocation', amountPaise, source: 'round_up',
-        triggerTransactionId: transaction._id, roundUpRevision, note: 'Automatic expense round-up',
+        triggerTransactionId: transaction._id, note: 'Automatic expense round-up',
       });
     } catch (err) {
       if (err.code === 11000) return { status: 'already_allocated', amount: paiseToRupees(amountPaise) };
@@ -356,12 +281,6 @@ function localDateString(date, timezone) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
   const values = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map(({ type, value }) => [type, value]));
   return `${values.year}-${values.month}-${values.day}`;
-}
-
-function weeklyContributionPeriod(dateText) {
-  const weekday = new Date(`${dateText}T00:00:00.000Z`).getUTCDay();
-  const weekStart = shiftCalendarDate(dateText, -((weekday + 6) % 7));
-  return { weekStart, idempotencyKey: `auto-weekly-contribution:${weekStart}` };
 }
 
 async function assertLowSpendStreak(userId, timezone, streakDays) {
@@ -403,30 +322,16 @@ async function assertLowSpendStreak(userId, timezone, streakDays) {
 async function runDailyLowSpendCheck(userId) {
   const rule = await SavingsRule.findOne({ userId }).lean();
   if (!rule?.lowSpendStreakEnabled) return { status: 'disabled' };
+  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured' };
   const { timezone } = await userContext(userId);
   const today = localDateString(new Date(), timezone);
-  const idempotencyKey = `auto-low-spend:${today}`;
-  const recordEvaluation = async (result) => {
-    const evaluatedAt = new Date();
-    await SavingsRule.updateOne({ _id: rule._id }, {
-      $set: { lastEvaluatedAt: evaluatedAt, lastEvaluatedDate: today, lastEvaluationStatus: result.status },
-    });
-    return { ...result, evaluatedAt: evaluatedAt.toISOString(), evaluatedDate: today };
-  };
-  if (rule.lastEvaluatedDate === today) {
-    return {
-      status: rule.lastEvaluationStatus === 'allocated' ? 'already_allocated' : (rule.lastEvaluationStatus || 'skipped'),
-      evaluatedAt: rule.lastEvaluatedAt?.toISOString?.() || null,
-      evaluatedDate: today,
-    };
-  }
-  if (!rule.automationGoalId) return recordEvaluation({ status: 'skipped', reason: 'goal_not_configured' });
+  const idempotencyKey = `auto-low-spend:${today}:${rule.streakDays}`;
   const prior = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
-  if (prior) return recordEvaluation({ status: 'already_allocated', amount: paiseToRupees(prior.amountPaise), entryId: String(prior._id) });
+  if (prior) return { status: 'already_allocated', amount: paiseToRupees(prior.amountPaise), entryId: String(prior._id) };
   try { await assertLowSpendStreak(userId, timezone, rule.streakDays); }
   catch (err) {
-    if (err.code === 'LOW_SPEND_HISTORY_INSUFFICIENT') return recordEvaluation({ status: 'insufficient_history' });
-    if (err.code === 'LOW_SPEND_STREAK_NOT_MET') return recordEvaluation({ status: 'not_qualified' });
+    if (err.code === 'LOW_SPEND_HISTORY_INSUFFICIENT') return { status: 'insufficient_history' };
+    if (err.code === 'LOW_SPEND_STREAK_NOT_MET') return { status: 'not_qualified' };
     throw err;
   }
   try {
@@ -435,81 +340,14 @@ async function runDailyLowSpendCheck(userId) {
       source: 'low_spend_streak', idempotencyKey,
       note: `Automatic reward for ${rule.streakDays} completed low-spend days`,
     });
-    return recordEvaluation({ status: 'allocated', amount: paiseToRupees(rule.lowSpendRewardPaise || 2000), entryId: allocation.entry.id });
+    return { status: 'allocated', amount: paiseToRupees(rule.lowSpendRewardPaise || 2000), entryId: allocation.entry.id };
   } catch (err) {
-    if (['DAILY_SAVINGS_LIMIT', 'MONTHLY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE'].includes(err.code)) {
-      return recordEvaluation({ status: 'skipped', reason: err.code.toLowerCase() });
+    if (['DAILY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE'].includes(err.code)) {
+      return { status: 'skipped', reason: err.code.toLowerCase() };
     }
-    if (err.code === 'DUPLICATE_ALLOCATION') return recordEvaluation({ status: 'already_allocated' });
+    if (err.code === 'DUPLICATE_ALLOCATION') return { status: 'already_allocated' };
     throw err;
   }
-}
-
-async function runWeeklySavingsCheck(userId) {
-  const rule = await SavingsRule.findOne({ userId }).lean();
-  if (!rule?.weeklyContributionEnabled) return { status: 'disabled' };
-  const { timezone } = await userContext(userId);
-  const today = localDateString(new Date(), timezone);
-  const { weekStart, idempotencyKey } = weeklyContributionPeriod(today);
-  const prior = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
-  if (prior) {
-    if (prior.kind !== 'allocation' || prior.source !== 'weekly_contribution') {
-      throw new HttpError(409, 'IDEMPOTENCY_KEY_CONFLICT', 'Weekly contribution idempotency key is already used by another savings entry');
-    }
-    return {
-      status: 'already_allocated',
-      amount: paiseToRupees(prior.amountPaise),
-      entryId: String(prior._id),
-      weekStart,
-    };
-  }
-  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured', weekStart };
-  try {
-    const allocation = await createAllocation(userId, {
-      goalId: String(rule.automationGoalId),
-      amount: paiseToRupees(rule.weeklyContributionAmountPaise),
-      source: 'weekly_contribution',
-      idempotencyKey,
-      note: `Weekly savings contribution for the week of ${weekStart}`,
-    });
-    return {
-      status: 'allocated',
-      amount: paiseToRupees(rule.weeklyContributionAmountPaise),
-      entryId: allocation.entry.id,
-      weekStart,
-    };
-  } catch (err) {
-    if (err.code === 'DUPLICATE_ALLOCATION') {
-      const existing = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
-      if (existing && (existing.kind !== 'allocation' || existing.source !== 'weekly_contribution')) {
-        throw new HttpError(409, 'IDEMPOTENCY_KEY_CONFLICT', 'Weekly contribution idempotency key is already used by another savings entry');
-      }
-      return { status: 'already_allocated', weekStart };
-    }
-    if (['DAILY_SAVINGS_LIMIT', 'MONTHLY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE', 'WEEKLY_CONTRIBUTION_DISABLED'].includes(err.code)) {
-      return { status: 'skipped', reason: err.code.toLowerCase(), weekStart };
-    }
-    throw err;
-  }
-}
-
-async function runScheduledLowSpendChecks() {
-  const rules = await SavingsRule.find({
-    $or: [{ lowSpendStreakEnabled: true }, { weeklyContributionEnabled: true }],
-  }).select('userId lowSpendStreakEnabled weeklyContributionEnabled').lean();
-  const results = [];
-  for (const rule of rules) {
-    try {
-      const result = {};
-      if (rule.lowSpendStreakEnabled) result.lowSpendStreak = await runDailyLowSpendCheck(rule.userId);
-      if (rule.weeklyContributionEnabled) result.weeklyContribution = await runWeeklySavingsCheck(rule.userId);
-      results.push({ userId: String(rule.userId), result });
-    } catch (error) {
-      console.error(`Scheduled savings check failed for ${rule.userId}: ${error.message}`);
-      results.push({ userId: String(rule.userId), error });
-    }
-  }
-  return results;
 }
 
 async function createAllocation(userId, body) {
@@ -536,53 +374,22 @@ async function createAllocation(userId, body) {
       }
     } else if (body.source === 'low_spend_streak') {
       if (!rule?.lowSpendStreakEnabled) throw new HttpError(409, 'LOW_SPEND_STREAK_DISABLED', 'Enable the low-spend streak rule before allocating this reward');
-    } else if (body.source === 'weekly_contribution') {
-      if (!rule?.weeklyContributionEnabled) throw new HttpError(409, 'WEEKLY_CONTRIBUTION_DISABLED', 'Enable weekly contributions before creating a weekly allocation');
-      if (amountPaise !== rule.weeklyContributionAmountPaise) {
-        throw new HttpError(422, 'VALIDATION_ERROR', 'Weekly contribution amount must match the configured rule');
-      }
-      const { timezone } = await userContext(userId);
-      const { idempotencyKey } = weeklyContributionPeriod(localDateString(new Date(), timezone));
-      if (body.idempotencyKey !== idempotencyKey) {
-        throw new HttpError(409, 'WEEKLY_CONTRIBUTION_NOT_DUE', 'Weekly contributions can only be recorded for the current local week');
-      }
     }
     const { profile, timezone } = await userContext(userId);
     if (body.source === 'low_spend_streak') await assertLowSpendStreak(userId, timezone, rule.streakDays);
+    if (body.source !== 'manual') await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule || { dailySavingsLimitPaise: 10000 });
     const reservedPaise = await totalReserved(userId);
-    if (body.source !== 'manual') {
-      await assertAutomatedDailyLimit(userId, timezone, amountPaise, rule || { dailySavingsLimitPaise: 10000 });
-      await assertAutomatedMonthlyLimit(userId, timezone, amountPaise, rule || { monthlySavingsLimitPaise: 300000 });
-      const safelyAvailablePaise = await safelyAvailableForAutomationPaise(userId);
-      if (safelyAvailablePaise === null) {
-        throw new HttpError(409, 'OPENING_BALANCE_REQUIRED', 'Set an opening balance before enabling automatic savings allocations');
-      }
-      if (amountPaise > safelyAvailablePaise) {
-        throw new HttpError(409, 'INSUFFICIENT_AVAILABLE_CASH', 'Available cash after essential expenses and risk reserves is insufficient for this savings allocation');
-      }
-    } else {
-      const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
-      if (actualCashPaise !== null && amountPaise > Math.max(0, actualCashPaise - reservedPaise)) {
-        throw new HttpError(409, 'INSUFFICIENT_AVAILABLE_CASH', 'Available cash is insufficient for this savings allocation');
-      }
+    const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
+    if (body.source !== 'manual' && actualCashPaise === null) {
+      throw new HttpError(409, 'OPENING_BALANCE_REQUIRED', 'Set an opening balance before enabling automatic savings allocations');
     }
-    let roundUpRevision;
-    if (transaction) {
-      const existingEntries = await SavingsEntry.find({ userId, triggerTransactionId: transaction._id })
-        .select('_id kind source reversedEntryId').lean();
-      const reversedIds = new Set(
-        existingEntries.filter((e) => e.kind === 'reversal' && e.reversedEntryId).map((e) => String(e.reversedEntryId)),
-      );
-      const activeRoundUp = existingEntries.find(
-        (e) => e.kind === 'allocation' && e.source === 'round_up' && !reversedIds.has(String(e._id)),
-      );
-      if (activeRoundUp) throw new HttpError(409, 'DUPLICATE_ALLOCATION', 'This savings allocation has already been recorded');
-      roundUpRevision = existingEntries.filter((e) => e.kind === 'allocation' && e.source === 'round_up').length;
+    if (actualCashPaise !== null && amountPaise > Math.max(0, actualCashPaise - reservedPaise)) {
+      throw new HttpError(409, 'INSUFFICIENT_AVAILABLE_CASH', 'Available cash is insufficient for this savings allocation');
     }
     const entryData = {
       userId, goalId: goal._id, kind: 'allocation', amountPaise,
       source: body.source,
-      ...(transaction ? { triggerTransactionId: transaction._id, roundUpRevision } : {}),
+      ...(transaction ? { triggerTransactionId: transaction._id } : {}),
       ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
       note: body.note || '',
     };
@@ -648,52 +455,10 @@ async function getEntry(userId, id) {
   return entryDto(entry);
 }
 
-async function reverseSavingsForTransaction(userId, transactionId, reason = 'Source transaction changed') {
-  return withUserLock(userId, async () => {
-    const entries = await SavingsEntry.find({ userId, triggerTransactionId: transactionId }).sort({ createdAt: 1, _id: 1 }).lean();
-    const reversedIds = new Set(
-      entries.filter((entry) => entry.kind === 'reversal' && entry.reversedEntryId).map((entry) => String(entry.reversedEntryId)),
-    );
-    const pendingReversals = entries.filter((entry) => entry.kind === 'allocation' && !reversedIds.has(String(entry._id)));
-    if (!pendingReversals.length) return [];
-    const reversals = [];
-    for (const allocation of pendingReversals) {
-      let reversal;
-      try {
-        reversal = await SavingsEntry.create({
-          userId,
-          goalId: allocation.goalId,
-          kind: 'reversal',
-          amountPaise: allocation.amountPaise,
-          source: 'reversal',
-          triggerTransactionId: transactionId,
-          reversedEntryId: allocation._id,
-          note: reason,
-        });
-      } catch (err) {
-        if (err.code === 11000) continue;
-        throw err;
-      }
-      const goal = await SavingsGoal.findOne({ _id: allocation.goalId, userId });
-      if (goal && goal.status === 'completed') {
-        const savedPaise = (await balancesByGoal(userId, [goal._id])).get(String(goal._id)) || 0;
-        if (savedPaise < goal.targetAmountPaise) {
-          goal.status = 'active';
-          await goal.save();
-        }
-      }
-      reversals.push(entryDto(reversal));
-    }
-    return reversals;
-  });
-}
-
 module.exports = {
   getOverview, listGoals, createGoal, updateGoal, deleteGoal,
   getRules, putRules, createAllocation, releaseSavings, listEntries, getEntry,
-  autoRoundUpForTransaction, reverseSavingsForTransaction, runDailyLowSpendCheck, runWeeklySavingsCheck,
-  runScheduledLowSpendChecks,
-  weeklyContributionPeriod,
+  autoRoundUpForTransaction, runDailyLowSpendCheck,
   // Used by tests and future rule-trigger workflows.
   DEFAULT_RULES,
 };

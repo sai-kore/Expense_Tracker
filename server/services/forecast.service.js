@@ -108,9 +108,7 @@ async function buildForecast(userId, month) {
   let forecastMethod = estimate.method;
   let forecastSufficient = estimate.sufficient;
   let usedSyntheticModel = false;
-  let mlModelStatus = mlClient.isConfigured() ? 'not_used' : 'disabled';
-  let predictedDailyDiscretionaryRupees = null;
-  if (month === currentMonth && horizonDays > 1 && mlModelStatus !== 'disabled') {
+  if (month === currentMonth && horizonDays > 1 && mlClient.isConfigured()) {
     const historyFromDate = new Date(`${today}T00:00:00.000Z`);
     historyFromDate.setUTCDate(historyFromDate.getUTCDate() - 90);
     const historyFrom = historyFromDate.toISOString().slice(0, 10);
@@ -122,13 +120,11 @@ async function buildForecast(userId, month) {
       date: { $gte: queryStart, $lt: asOfStart },
     }).select('date createdAt amountPaise category type').lean();
     const result = await mlClient.predictDailySpend(history, today, timezone);
-    mlModelStatus = result.status;
     const prediction = result.prediction;
     if (result.status === 'available' && prediction?.method === 'random_forest' && prediction.model_eligible === true) {
       // Training predicts discretionary spend after the snapshot day. Planned unpaid bills
       // are added separately, so essential housing/bills are not learned as variable spend.
       const daysAfterSnapshot = Math.max(0, horizonDays - 1);
-      predictedDailyDiscretionaryRupees = prediction.predicted_daily_discretionary_rupees;
       const discretionaryPaise = Math.round(prediction.predicted_daily_discretionary_rupees * 100 * daysAfterSnapshot);
       predictedExpensesPaise = discretionaryPaise + plannedBillsPaise;
       forecastMethod = 'random_forest_discretionary_spend';
@@ -167,18 +163,6 @@ async function buildForecast(userId, month) {
     predictedMonthEndCash: predictedCashPaise === null ? null : paiseToRupees(predictedCashPaise),
     shortageRisk,
     method: forecastMethod,
-    projectionMethod: 'calculated_cash_flow',
-    predictionSource: usedSyntheticModel ? 'machine_learning' : 'formula',
-    modelMethod: usedSyntheticModel ? 'random_forest' : null,
-    fallbackMethod: usedSyntheticModel ? null : estimate.method,
-    mlModelStatus,
-    discretionarySpendingForecast: usedSyntheticModel ? {
-      method: 'random_forest',
-      predictedDailySpend: predictedDailyDiscretionaryRupees,
-      predictedRemainingSpend: paiseToRupees(Math.round(
-        predictedDailyDiscretionaryRupees * 100 * Math.max(0, horizonDays - 1),
-      )),
-    } : null,
     assumptions,
     dataQuality: [
       ...(actualCashPaise === null ? ['opening_balance_missing'] : []),

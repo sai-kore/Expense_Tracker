@@ -26,7 +26,7 @@ MODEL_PATH = Path(os.getenv('ML_MODEL_PATH', str(DEFAULT_MODEL_PATH)))
 FORECAST_MODEL_PATH = Path(os.getenv('ML_FORECAST_MODEL_PATH', str(ROOT / 'ml/artifacts/discretionary_forecast.joblib')))
 
 
-def load_bundle(path: Path, required: set[str], model_name: str) -> dict[str, Any] | None:
+def load_bundle(path: Path, required: set[str]) -> dict[str, Any] | None:
     if not path.exists():
         return None
     try:
@@ -35,7 +35,7 @@ def load_bundle(path: Path, required: set[str], model_name: str) -> dict[str, An
             raise ValueError(f'Model artifact is missing required fields: {sorted(required - set(bundle))}')
         return bundle
     except Exception as exc:
-        raise RuntimeError(f'Could not load {model_name} model artifact at {path}: {exc}') from exc
+        raise RuntimeError(f'Could not load anomaly model artifact at {path}: {exc}') from exc
 
 
 class TransactionInput(BaseModel):
@@ -69,37 +69,17 @@ class ForecastRequest(BaseModel):
 
 
 app = FastAPI(title='SmartFin local ML service', version='1.1.0')
-MODEL_BUNDLE = load_bundle(
-    MODEL_PATH, {'model', 'scaler', 'score_threshold', 'rule_z_threshold', 'feature_names'}, 'anomaly',
-)
-FORECAST_BUNDLE = load_bundle(
-    FORECAST_MODEL_PATH, {'model', 'fallback_feature_name', 'feature_names'}, 'forecast',
-)
+MODEL_BUNDLE = load_bundle(MODEL_PATH, {'model', 'scaler', 'score_threshold', 'rule_z_threshold', 'feature_names'})
+FORECAST_BUNDLE = load_bundle(FORECAST_MODEL_PATH, {'model', 'fallback_feature_name', 'feature_names'})
 
 
 @app.get('/healthz')
-def health() -> dict[str, Any]:
+def health() -> dict[str, str | bool]:
     return {
         'status': 'ok',
-        'readiness': 'ready' if MODEL_BUNDLE is not None and FORECAST_BUNDLE is not None else 'not_ready',
         'anomaly_model_loaded': MODEL_BUNDLE is not None,
         'forecast_model_loaded': FORECAST_BUNDLE is not None,
     }
-
-
-@app.get('/readyz')
-def readiness() -> dict[str, Any]:
-    models = {
-        'anomaly': 'loaded' if MODEL_BUNDLE is not None else 'unavailable',
-        'forecast': 'loaded' if FORECAST_BUNDLE is not None else 'unavailable',
-    }
-    missing_models = [name for name, status in models.items() if status != 'loaded']
-    if missing_models:
-        raise HTTPException(
-            status_code=503,
-            detail={'status': 'not_ready', 'models': models, 'missing_models': missing_models},
-        )
-    return {'status': 'ready', 'models': models, 'missing_models': []}
 
 
 @app.post('/v1/anomalies/batch')

@@ -13,13 +13,8 @@ export function formatINR(value, nullLabel = 'Set opening balance') {
 
 export function formatDate(isoOrDate) {
   if (!isoOrDate) return '—';
-  const dateOnly = typeof isoOrDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(isoOrDate);
-  const [year, month, day] = dateOnly ? isoOrDate.split('-').map(Number) : [];
-  const d = dateOnly ? new Date(year, month - 1, day) : new Date(isoOrDate);
+  const d = new Date(isoOrDate);
   if (Number.isNaN(d.getTime())) return String(isoOrDate);
-  if (dateOnly && (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day)) {
-    return String(isoOrDate);
-  }
   return d.toLocaleDateString('en-IN', {
     year: 'numeric',
     month: 'short',

@@ -7,17 +7,10 @@ const InvestmentSimulation = require('../models/InvestmentSimulation');
 const riskService = require('./risk.service');
 const forecastService = require('./forecast.service');
 const expensesService = require('./expenses.service');
-const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone } = require('../utils/date');
+const { DEFAULT_TIMEZONE, monthRangeForTimezone } = require('../utils/date');
 const { paiseToRupees } = require('../utils/money');
 
 const WEIGHTS = Object.freeze({ budgetAdherence: 25, savingsConsistency: 25, expenseStability: 20, emergencyLiquidity: 20, investmentAffordability: 10 });
-const COMPONENT_LABELS = Object.freeze({
-  budgetAdherence: 'budget adherence',
-  savingsConsistency: 'savings consistency',
-  expenseStability: 'expense stability',
-  emergencyLiquidity: 'emergency liquidity',
-  investmentAffordability: 'investment affordability',
-});
 
 function ratingFor(score) {
   if (score === null) return 'insufficient_data';
@@ -69,24 +62,14 @@ async function monthlySavingsConsistency(userId, profile, month, timezone) {
   return ratios.reduce((sum, value) => sum + value, 0) / ratios.length * 100;
 }
 
-async function expenseStability(userId, month, timezone, asOf = new Date()) {
+async function expenseStability(userId, month, timezone) {
   const windows = monthWindow(month, timezone);
-  const today = expensesService.localDateString(asOf, timezone);
-  const currentMonth = today.slice(0, 7);
   const values = await Promise.all(windows.map(async (window) => {
-    if (window.month > currentMonth) return null;
-    const isCurrentMonth = window.month === currentMonth;
-    const daysObserved = isCurrentMonth
-      ? Number(today.slice(-2))
-      : new Date(Date.UTC(Number(window.month.slice(0, 4)), Number(window.month.slice(5, 7)), 0)).getUTCDate();
-    const endExclusive = isCurrentMonth
-      ? dateRangeForLocalDay(today, timezone).endExclusive
-      : window.endExclusive;
     const rows = await Transaction.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId), type: 'expense', date: { $gte: window.start, $lt: endExclusive } } },
+      { $match: { userId: new mongoose.Types.ObjectId(userId), type: 'expense', date: { $gte: window.start, $lt: window.endExclusive } } },
       { $group: { _id: null, totalPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
     ]);
-    return rows[0] ? rows[0].totalPaise / daysObserved : null;
+    return rows[0] ? rows[0].totalPaise : null;
   }));
   const observed = values.filter((value) => value !== null);
   if (observed.length < 2) return null;
@@ -102,36 +85,6 @@ function addComponent(components, name, score) {
   components[name] = { score: Math.round(Math.max(0, Math.min(100, score))), weight: WEIGHTS[name] };
 }
 
-function recommendationsFor(score, rating, components, overages, missingComponents) {
-  const recommendations = [];
-  if (score === null) {
-    recommendations.push('Record financial activity to build enough information for a health score.');
-    if (missingComponents.length) {
-      recommendations.push(`More information is needed for: ${missingComponents.map((name) => COMPONENT_LABELS[name]).join(', ')}.`);
-    }
-    return recommendations;
-  }
-
-  const weakest = Object.entries(components).sort((left, right) => left[1].score - right[1].score)[0];
-  const ratingText = rating.replace('_', ' ');
-  recommendations.push(weakest
-    ? `Your score is ${ratingText} (${score}/100). Focus first on ${COMPONENT_LABELS[weakest[0]]} (${weakest[1].score}/100).`
-    : `Your score is ${ratingText} (${score}/100). Keep recording activity to make the result useful.`);
-
-  const budget = components.budgetAdherence?.score;
-  if (budget !== undefined && budget < 70) recommendations.push('Review categories that are close to or above their monthly budget.');
-  if (overages.length) recommendations.push(`Check spending in: ${overages.map((item) => item.category).join(', ')}.`);
-  const savings = components.savingsConsistency?.score;
-  if (savings !== undefined && savings < 60) recommendations.push('Choose a realistic monthly savings target and build it consistently.');
-  const stability = components.expenseStability?.score;
-  if (stability !== undefined && stability < 60) recommendations.push('Review recent changes in monthly spending and separate essential from optional costs.');
-  const liquidity = components.emergencyLiquidity?.score;
-  if (liquidity !== undefined && liquidity < 100) recommendations.push('Prioritize essential costs and build a liquid emergency buffer.');
-  if (components.investmentAffordability?.score === 0) recommendations.push('Reduce or pause the simulated contribution until it fits the current cash and essential-expense check.');
-  if (missingComponents.length) recommendations.push('Add data for the missing factors to make this score more complete.');
-  return recommendations.slice(0, 4);
-}
-
 async function getFinancialHealth(userId, requestedMonth) {
   const profile = await Profile.findOne({ userId }).lean();
   const asOf = new Date();
@@ -140,7 +93,7 @@ async function getFinancialHealth(userId, requestedMonth) {
   const [budget, savingsScore, stabilityScore, liquidity, latestSimulation] = await Promise.all([
     budgetAdherence(userId, month, timezone),
     monthlySavingsConsistency(userId, profile, month, timezone),
-    expenseStability(userId, month, timezone, asOf),
+    expenseStability(userId, month, timezone),
     riskService.getLiquidity(userId, { horizonDays: 30 }),
     InvestmentSimulation.findOne({ userId }).sort({ createdAt: -1, _id: -1 }).lean(),
   ]);
@@ -158,14 +111,20 @@ async function getFinancialHealth(userId, requestedMonth) {
   addComponent(components, 'investmentAffordability', investmentScore);
   const availableWeight = Object.values(components).reduce((sum, component) => sum + component.weight, 0);
   const score = availableWeight === 0 ? null : Math.round(Object.entries(components).reduce((sum, [name, component]) => sum + component.score * WEIGHTS[name], 0) / availableWeight);
+  const recommendations = [];
+  if (budget.score !== null && budget.score < 70) recommendations.push('Review categories that are close to or above their monthly budget.');
+  if (budget.overages.length) recommendations.push(`Check spending in: ${budget.overages.map((item) => item.category).join(', ')}.`);
+  if (savingsScore !== null && savingsScore < 60) recommendations.push('Choose a realistic monthly savings target and build it consistently.');
+  if (stabilityScore !== null && stabilityScore < 60) recommendations.push('Review recent changes in monthly spending and separate essential from optional costs.');
+  if (liquidity.runwayDays !== null && liquidity.runwayDays < 30) recommendations.push('Prioritize essential costs and build a liquid emergency buffer before increasing investment contributions.');
+  if (investmentScore === 0) recommendations.push('The latest simulated contribution does not fit the current cash and essential-expense check; reduce or pause the proposed amount.');
+  if (score !== null && recommendations.length === 0) recommendations.push('Keep recording expenses and reviewing budgets, savings, and liquidity regularly.');
   const missingComponents = Object.keys(WEIGHTS).filter((name) => !components[name]);
-  const rating = ratingFor(score);
-  const recommendations = recommendationsFor(score, rating, components, budget.overages, missingComponents);
   return {
     month,
     asOf: asOf.toISOString(),
     score,
-    rating,
+    rating: ratingFor(score),
     components,
     availableWeight,
     missingComponents,
@@ -174,4 +133,4 @@ async function getFinancialHealth(userId, requestedMonth) {
   };
 }
 
-module.exports = { getFinancialHealth, ratingFor, recommendationsFor, budgetAdherence, monthlySavingsConsistency, expenseStability, WEIGHTS };
+module.exports = { getFinancialHealth, ratingFor, budgetAdherence, monthlySavingsConsistency, expenseStability, WEIGHTS };

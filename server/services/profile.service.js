@@ -3,14 +3,12 @@ const Transaction = require('../models/Transaction');
 const { rupeesToPaise, paiseToRupees } = require('../utils/money');
 const { utcCalendarDate } = require('../utils/date');
 const { HttpError } = require('../utils/errors');
-const { calculateRiskAssessment } = require('./risk.service');
 
 function dateOnly(value) {
   return value ? new Date(value).toISOString().slice(0, 10) : null;
 }
 
 function toProfileDto(profile) {
-  const riskProfile = calculateRiskAssessment(profile);
   return {
     id: String(profile._id),
     monthlyAllowance: paiseToRupees(profile.monthlyAllowancePaise),
@@ -22,18 +20,9 @@ function toProfileDto(profile) {
     timezone: profile.timezone,
     riskTolerance: profile.riskTolerance,
     savingsTarget: paiseToRupees(profile.savingsTargetPaise),
-    riskAssessment: riskProfile.status === 'assessed' ? {
-      incomeRegularity: profile.riskAssessment.incomeRegularity,
-      monthlyEssentialExpenses: paiseToRupees(profile.riskAssessment.monthlyEssentialExpensesPaise),
-      existingSavings: paiseToRupees(profile.riskAssessment.existingSavingsPaise),
-      investmentHorizonMonths: profile.riskAssessment.investmentHorizonMonths,
-      lossComfort: profile.riskAssessment.lossComfort,
-    } : null,
-    riskProfile,
     fixedExpenses: profile.fixedExpenses.map((expense) => ({
       id: String(expense._id), name: expense.name, amount: paiseToRupees(expense.amountPaise),
-      category: expense.category, dueDay: expense.dueDay, dueMonth: expense.dueMonth,
-      isEssential: expense.isEssential, recurrence: expense.recurrence || 'monthly', isActive: expense.isActive !== false,
+      category: expense.category, dueDay: expense.dueDay, isEssential: expense.isEssential,
     })),
   };
 }
@@ -70,13 +59,6 @@ async function putProfile(userId, body) {
     monthlyOtherIncomePaise: rupeesToPaise(body.monthlyOtherIncome, { allowZero: true }),
     savingsTargetPaise: rupeesToPaise(body.savingsTarget, { allowZero: true }),
     riskTolerance: body.riskTolerance,
-    riskAssessment: body.riskAssessment ? {
-      incomeRegularity: body.riskAssessment.incomeRegularity,
-      monthlyEssentialExpensesPaise: rupeesToPaise(body.riskAssessment.monthlyEssentialExpenses, { allowZero: true }),
-      existingSavingsPaise: rupeesToPaise(body.riskAssessment.existingSavings, { allowZero: true }),
-      investmentHorizonMonths: body.riskAssessment.investmentHorizonMonths,
-      lossComfort: body.riskAssessment.lossComfort,
-    } : undefined,
     timezone: body.timezone,
     currency: 'INR',
     fixedExpenses: body.fixedExpenses.map((item) => {
@@ -88,9 +70,6 @@ async function putProfile(userId, body) {
         category: item.category,
         dueDay: item.dueDay,
         isEssential: item.isEssential,
-        recurrence: item.recurrence || 'monthly',
-        ...(item.dueMonth ? { dueMonth: item.dueMonth } : {}),
-        isActive: item.isActive !== false,
       };
     }),
   };

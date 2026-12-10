@@ -1,14 +1,14 @@
 const InvestmentSimulation = require('../models/InvestmentSimulation');
 const Profile = require('../models/Profile');
-const SavingsRule = require('../models/SavingsRule');
 const { OPTION_BY_ID, listInvestmentOptions } = require('../constants/investmentOptions');
 const { FORMULA_VERSION, futureValueOfMonthlyContributions } = require('../utils/investmentFormula');
 const { rupeesToPaise, paiseToRupees } = require('../utils/money');
 const { DEFAULT_TIMEZONE, dateRangeForLocalDay } = require('../utils/date');
 const { parsePagination, paginationMeta } = require('../utils/pagination');
+const forecastService = require('./forecast.service');
+const expensesService = require('./expenses.service');
 const holdingsService = require('./investmentHoldings.service');
 const riskService = require('./risk.service');
-const { buildDecisionSupport } = require('./investmentRecommendation.service');
 const { HttpError } = require('../utils/errors');
 
 function simulationDto(doc) {
@@ -41,18 +41,18 @@ function simulationDto(doc) {
   };
 }
 
-function liquidityWarning(monthlyAmountPaise, liquidity) {
-  const maxSafePaise = liquidity.maxSafeMonthlyInvestment === null
-    ? null
-    : rupeesToPaise(liquidity.maxSafeMonthlyInvestment, { allowZero: true });
-  if (maxSafePaise === null || monthlyAmountPaise <= maxSafePaise) return undefined;
-  return `The monthly contribution of ₹${paiseToRupees(monthlyAmountPaise).toFixed(2)} exceeds the amount remaining after planned bills and your liquidity reserve (₹${paiseToRupees(maxSafePaise).toFixed(2)}). This is a simulation only; no money will move.`;
-}
-
-function riskProfileFit(assessment, optionRiskLevel) {
-  if (assessment.status !== 'assessed') return 'unassessed';
-  if (optionRiskLevel === 'high' && assessment.level !== 'growth_oriented') return 'above_assessed_profile';
-  return 'within_profile';
+async function liquidityWarning(userId, monthlyAmountPaise) {
+  const profile = await Profile.findOne({ userId }).lean();
+  const timezone = profile?.timezone || DEFAULT_TIMEZONE;
+  const actualCashPaise = await forecastService.getActualCash(userId, profile, timezone);
+  if (actualCashPaise === null) return undefined;
+  const today = expensesService.localDateString(new Date(), timezone);
+  const through = expensesService.addDays(today, 29);
+  const essentialPaise = await expensesService.sumUpcomingPlanned(profile, today, through);
+  const reservedPaise = await forecastService.getReservedSavings(userId);
+  const availablePaise = Math.max(0, actualCashPaise - reservedPaise - essentialPaise);
+  if (monthlyAmountPaise <= availablePaise) return undefined;
+  return `The monthly contribution of ₹${paiseToRupees(monthlyAmountPaise).toFixed(2)} exceeds estimated available cash after reserved savings and essential expenses for the next 30 days (₹${paiseToRupees(availablePaise).toFixed(2)}). This is a simulation only; no money will move.`;
 }
 
 async function listOptions() {
@@ -81,14 +81,11 @@ async function createSimulation(userId, body) {
     }
     throw err;
   }
-  const [exposure, liquidity, profile, savingsRule] = await Promise.all([
+  const warning = await liquidityWarning(userId, monthlyAmountPaise);
+  const [exposure, liquidity] = await Promise.all([
     holdingsService.getExposure(userId, monthlyAmountPaise, option.riskLevel === 'high'),
     riskService.getLiquidity(userId, { proposedMonthlyInvestment: body.monthlyAmount }),
-    Profile.findOne({ userId }).lean(),
-    SavingsRule.findOne({ userId }).lean(),
   ]);
-  const warning = liquidityWarning(monthlyAmountPaise, liquidity);
-  const profileFit = riskProfileFit(liquidity.riskAssessment, option.riskLevel);
   const doc = await InvestmentSimulation.create({
     userId,
     optionId: option.id,
@@ -104,27 +101,11 @@ async function createSimulation(userId, body) {
     formulaVersion: FORMULA_VERSION,
     disclaimer: option.disclaimer,
   });
-  const dto = simulationDto(doc);
-  const decisionSupport = buildDecisionSupport({
-    proposedMonthlyAmount: body.monthlyAmount,
-    durationMonths: body.durationMonths,
-    selectedOptionId: option.id,
-    selectedScenario: body.scenario,
-    worstCaseGain: dto.worstCaseGain,
-    liquidity,
-    profile,
-    savingsRule,
-    exposure,
-  });
   return {
-    ...dto,
-    recommendation: decisionSupport.recommendation,
-    decisionSupport,
-    riskAssessment: liquidity.riskAssessment,
-    riskProfileFit: profileFit,
-    ...(profileFit === 'above_assessed_profile' ? { riskProfileWarning: 'This option has higher volatility than your assessment profile indicates. Compare scenarios for education; this is not a personalized recommendation.' } : {}),
+    ...simulationDto(doc),
+    recommendation: liquidity.recommendation,
     maxSafeMonthlyInvestment: liquidity.maxSafeMonthlyInvestment,
-    ...(decisionSupport.recommendation !== 'proceed' ? { guardrailMessage: decisionSupport.summary } : {}),
+    ...(liquidity.recommendation !== 'proceed' ? { guardrailMessage: 'Review cash reserves and planned bills before treating this contribution as affordable.' } : {}),
     ...(warning ? { liquidityWarning: warning } : {}),
     ...(option.riskLevel === 'high' && exposure.overexposed ? { exposureWarning: exposure.warning } : {}),
   };
@@ -134,11 +115,9 @@ async function compareOptions(userId, body) {
   const monthlyAmountPaise = rupeesToPaise(body.monthlyAmount);
   const timing = body.contributionTiming || 'end';
   const optionList = listInvestmentOptions();
-  const [liquidity, optionExposures, profile, savingsRule] = await Promise.all([
+  const [liquidity, optionExposures] = await Promise.all([
     riskService.getLiquidity(userId, { proposedMonthlyInvestment: body.monthlyAmount }),
     Promise.all(optionList.map((option) => holdingsService.getExposure(userId, monthlyAmountPaise, option.riskLevel === 'high'))),
-    Profile.findOne({ userId }).lean(),
-    SavingsRule.findOne({ userId }).lean(),
   ]);
   const projections = [];
   const exposureByOption = {};
@@ -161,7 +140,6 @@ async function compareOptions(userId, body) {
         investedAmount: paiseToRupees(monthlyAmountPaise * body.durationMonths),
         estimatedValue: paiseToRupees(result.value), estimatedGain: paiseToRupees(result.gain),
         worstCaseValue: paiseToRupees(conservative.value), worstCaseGain: paiseToRupees(conservative.gain),
-        riskProfileFit: riskProfileFit(liquidity.riskAssessment, option.riskLevel),
         volatileExposurePercent: exposure.volatileExposurePercent,
         exposureWarning: exposure.overexposed ? exposure.warning : null,
         explanation: 'Monthly contributions are compounded using the effective monthly rate derived from the assumed annual rate; the conservative scenario is shown as the worst-case illustration.',
@@ -169,36 +147,11 @@ async function compareOptions(userId, body) {
       });
     }
   }
-  const selectedProjection = body.optionId && body.scenario
-    ? projections.find((projection) => projection.optionId === body.optionId && projection.scenario === body.scenario)
-    : null;
-  const decisionSupport = buildDecisionSupport({
-    proposedMonthlyAmount: body.monthlyAmount,
-    durationMonths: body.durationMonths,
-    selectedOptionId: body.optionId,
-    selectedScenario: body.scenario,
-    worstCaseGain: selectedProjection?.worstCaseGain ?? null,
-    liquidity,
-    profile,
-    savingsRule,
-    exposure: body.optionId ? exposureByOption[body.optionId] : null,
-  });
-  for (const projection of projections) {
-    const suit = decisionSupport.optionSuitabilityById[projection.optionId];
-    if (suit) {
-      projection.optionSuitability = suit.suitability;
-      projection.suitabilityReasons = suit.reasons;
-    }
-  }
   return {
     monthlyAmount: body.monthlyAmount, durationMonths: body.durationMonths, contributionTiming: timing,
-    projections,
-    selectedProjection,
-    recommendation: decisionSupport.recommendation,
-    decisionSupport,
-    riskAssessment: liquidity.riskAssessment,
+    projections, recommendation: liquidity.recommendation,
     maxSafeMonthlyInvestment: liquidity.maxSafeMonthlyInvestment,
-    exposureByOption, guardrailMessage: decisionSupport.recommendation === 'proceed' ? null : decisionSupport.summary,
+    exposureByOption, guardrailMessage: liquidity.recommendation === 'proceed' ? null : 'Review cash reserves and planned bills before treating this contribution as affordable.',
     disclaimer: 'Educational comparison only. No funds are invested and actual returns can be lower or negative.',
   };
 }
@@ -234,4 +187,4 @@ async function deleteSimulation(userId, id) {
   return { deleted: true };
 }
 
-module.exports = { listOptions, createSimulation, compareOptions, listSimulations, getSimulation, deleteSimulation, simulationDto, liquidityWarning, riskProfileFit };
+module.exports = { listOptions, createSimulation, compareOptions, listSimulations, getSimulation, deleteSimulation, simulationDto, liquidityWarning };

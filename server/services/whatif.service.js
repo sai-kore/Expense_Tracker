@@ -36,30 +36,9 @@ async function runWhatIf(userId, body) {
   ]);
   const amountPaise = rupeesToPaise(body.amount);
   const totalScenarioPaise = multiplyPaise(amountPaise, body.durationMonths);
-  const originalActualPaise = signedRupeesToPaise(liquidity.actualCash);
-  const originalEssentialPaise = signedRupeesToPaise(liquidity.upcomingEssentialExpenses) || 0;
-  const baselinePlannedBillsPaise = signedRupeesToPaise(liquidity.upcomingPlannedBills) || 0;
-  const baselineActualPaise = body.actualCash === undefined
-    ? originalActualPaise
-    : rupeesToPaise(body.actualCash, { allowZero: true });
-  const essentialPaise = body.upcomingEssentialExpenses === undefined
-    ? originalEssentialPaise
-    : rupeesToPaise(body.upcomingEssentialExpenses, { allowZero: true });
-  const actualCashAdjustmentPaise = originalActualPaise === null || baselineActualPaise === null
-    ? 0
-    : baselineActualPaise - originalActualPaise;
-  const baselinePlannedPaise = Math.max(0, addPaise(
-    addPaise(baselinePlannedBillsPaise, -originalEssentialPaise),
-    essentialPaise,
-  ));
-  const baselineForecastOriginalPaise = signedRupeesToPaise(forecast.predictedMonthEndCash);
-  const baselineForecastPaise = baselineForecastOriginalPaise === null
-    ? null
-    : addPaise(baselineForecastOriginalPaise, actualCashAdjustmentPaise);
-  const reservedSavingsPaise = signedRupeesToPaise(liquidity.reservedSavings) || 0;
-  const baselineAvailablePaise = baselineActualPaise === null
-    ? null
-    : Math.max(0, addPaise(addPaise(baselineActualPaise, -reservedSavingsPaise), -baselinePlannedPaise));
+  const baselineActualPaise = signedRupeesToPaise(liquidity.actualCash);
+  const baselineForecastPaise = signedRupeesToPaise(forecast.predictedMonthEndCash);
+  const baselineAvailablePaise = signedRupeesToPaise(liquidity.availableToSpend);
   const expectedRemainingIncomePaise = signedRupeesToPaise(forecast.expectedRemainingIncome) || 0;
   const delayDays = body.scenario === 'allowance_delay' ? (body.delayDays ?? 30) : undefined;
   const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
@@ -99,18 +78,17 @@ async function runWhatIf(userId, body) {
   const projectedRunwayDays = projectedAvailablePaise === null || !dailySpendPaise || dailySpendPaise <= 0
     ? null
     : Number((projectedAvailablePaise / dailySpendPaise).toFixed(1));
-  const emergencyTargetPaise = essentialPaise;
+  const emergencyTargetPaise = signedRupeesToPaise(liquidity.emergencyTarget) || 0;
   const liquidityWarning = projectedAvailablePaise === null
     ? null
     : projectedAvailablePaise < emergencyTargetPaise || (projectedRunwayDays !== null && projectedRunwayDays < 7);
-  const optionalExpenses = (profile?.fixedExpenses || []).filter((expense) => expense.isActive !== false && !expense.isEssential).map((expense) => ({
+  const optionalExpenses = (profile?.fixedExpenses || []).filter((expense) => !expense.isEssential).map((expense) => ({
     name: expense.name, category: expense.category, monthlyAmount: paiseToRupees(expense.amountPaise),
     suggestion: `Review whether the ${expense.name} expense can be reduced or paused.`,
   }));
   const assumptions = [
     'This is a hypothetical planning scenario; it does not create a transaction, savings entry, investment, or alert.',
     'Actual cash excludes planned allowance and other income until an income transaction is recorded.',
-    'Emergency cash and essential-expense overrides adjust liquidity estimates; month-end forecasts use the server forecast plus any cash override because 30-day essentials may extend past month-end.',
     `The scenario amount is treated as a monthly amount for ${body.durationMonths} month(s), except allowance_delay, which delays one allowance amount.`,
     'actualCashEquivalent applies the full selected scenario duration as a planning comparison, not as an instantaneous or recorded balance. Only the current-month occurrence changes predicted month-end cash; savings increases are virtual earmarks and do not reduce actual cash.',
   ];
@@ -123,20 +101,16 @@ async function runWhatIf(userId, body) {
 
   return {
     baseline: {
-      actualCash: baselineActualPaise === null ? null : paiseToRupees(baselineActualPaise),
-      reservedSavings: paiseToRupees(reservedSavingsPaise),
-      predictedMonthEndCash: baselineForecastPaise === null ? null : paiseToRupees(baselineForecastPaise),
-      availableToSpend: baselineAvailablePaise === null ? null : paiseToRupees(baselineAvailablePaise),
-      upcomingPlannedBills: paiseToRupees(baselinePlannedPaise),
-      upcomingEssentialExpenses: paiseToRupees(essentialPaise),
-      averageDailySpend: liquidity.averageDailySpend,
+      actualCash: liquidity.actualCash,
+      predictedMonthEndCash: forecast.predictedMonthEndCash,
+      availableToSpend: liquidity.availableToSpend,
+      upcomingPlannedBills: liquidity.upcomingPlannedBills,
+      upcomingEssentialExpenses: liquidity.upcomingEssentialExpenses,
     },
     scenario: {
       type: body.scenario,
       amount: body.amount,
       durationMonths: body.durationMonths,
-      ...(body.actualCash !== undefined ? { actualCash: body.actualCash } : {}),
-      ...(body.upcomingEssentialExpenses !== undefined ? { upcomingEssentialExpenses: body.upcomingEssentialExpenses } : {}),
       ...(delayDays !== undefined ? { delayDays } : {}),
     },
     projected: {
@@ -148,7 +122,7 @@ async function runWhatIf(userId, body) {
       estimatedRunwayDays: projectedRunwayDays,
     },
     emergencyActions: {
-      essentialExpensesNext30Days: paiseToRupees(essentialPaise),
+      essentialExpensesNext30Days: liquidity.upcomingEssentialExpenses,
       protectEssentialExpenses: true,
       pauseSuggestedInvestmentContributions: liquidityWarning === true,
       optionalExpensesToReview: optionalExpenses,

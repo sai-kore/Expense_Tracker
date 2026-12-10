@@ -10,15 +10,9 @@ async function start() {
   const server = app.listen(env.PORT, () => {
     console.log(`ExpenseTracker API listening on port ${env.PORT}`);
   });
-  const runSavingsChecks = () => require('./services/savings.service').runScheduledLowSpendChecks()
-    .catch((err) => console.error(`Scheduled savings checks failed: ${err.message}`));
-  runSavingsChecks();
-  const savingsCheckInterval = setInterval(runSavingsChecks, 60 * 60 * 1000);
-  savingsCheckInterval.unref();
 
   const shutdown = async (signal) => {
     console.log(`${signal} received; closing server`);
-    clearInterval(savingsCheckInterval);
     server.close(async () => {
       await disconnectDatabase();
       process.exit(0);

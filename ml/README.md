@@ -3,37 +3,7 @@
 This project trains and evaluates an anomaly candidate and a discretionary
 spending forecast against simple formula baselines on synthetic data. Synthetic
 results must be described as synthetic; they are not evidence of real-world
-accuracy. These models are experimental review aids only: an anomaly flag is not
-a finding of fraud or impulse spending. Do not train on private financial data
-without explicit informed consent, appropriate data protection, and an approved
-training process.
-
-## Reproducible artifacts and deployment
-
-The two deployment artifacts are versioned directly in `ml/artifacts/` beside
-the code. The anomaly artifact is about 1.4 MB and the forecast artifact about
-3.5 MB, so they are stored in Git rather than depending on Git LFS or an
-external model registry. `ml/requirements.txt` pins scikit-learn 1.9.1 and
-joblib 1.6.0, the versions used to serialize these bundles.
-
-Recreate the synthetic training data and artifacts from the repository root:
-
-```bash
-python3 -m pip install -r ml/requirements.txt
-python3 ml/data/generate_synthetic.py --seed 20261208 --users 300 --months 24
-python3 ml/train_anomaly.py --seed 20261208
-python3 ml/train_forecast.py --seed 20261210
-```
-
-Each user's rows remain in one split. Training selects settings on validation
-users and evaluates the frozen selection on held-out test users. The artifacts
-are experimental synthetic-data models; replacing them requires reviewing the
-new holdout metrics and updating the UI's evaluation disclosure. From a clean
-checkout, build with `docker build -f ml/Dockerfile -t smartfin-ml .`.
-`/healthz` is process liveness; `/readyz` is separate and returns HTTP 503
-unless both model bundles load. The Docker health check uses readiness. A
-missing model or failed deserialization is visible instead of being reported
-as ready.
+accuracy.
 
 ## Data and targets
 
@@ -131,19 +101,13 @@ After training, run the service from the project root and bind it to loopback:
 uvicorn ml.service:app --host 127.0.0.1 --port 8001
 ```
 
-The checked-in model artifacts were serialized with scikit-learn 1.9.1.
-Rebuild the ML image after changing either pinned serialization dependency or
-replacing either artifact.
-
 Set `ML_SERVICE_URL=http://127.0.0.1:8001` in `server/.env`. For anomaly checks,
 for each candidate,
 the Node API sends at most its preceding 90 days of transaction date, amount,
 category, type, and local timestamp fields; later transactions and descriptions
 are excluded. It rejects non-loopback service URLs, has a short timeout,
-and keeps its existing rule results if the local model service is down. Every
-flag identifies its rule/model source and gives human-readable evidence from
-measured features. Users can mark a flag useful or incorrect; this feedback is
-stored with their transaction and is not used to train models.
+and keeps its existing rule results if the local model service is down. The
+model signal is clearly marked as experimental and synthetic-trained.
 
 The same service also exposes `POST /v1/forecast/daily-spend`. Node sends only
 expense date/timestamp, amount, category, and type from the preceding 90 days;
@@ -173,30 +137,32 @@ inference uses the selected trailing-average formula. Settings are selected on
 validation users; test users are read only for the final comparison. Use
 `--validation-only` while iterating.
 
-On the checked-in 300-user synthetic dataset (seed `20261208`, 24 months and
-three snapshots per month), the checked-in forecast artifact's MAE on the
-untouched 45-user test split is ₹169.04/day versus ₹189.33/day for its selected
-90-day formula. These are synthetic-only results, not real-user accuracy
-claims. Artifact:
+On a separate 300-user synthetic dataset (seed `20261210`, users `20000–20299`,
+24 months and three snapshots per month), validation selected a 200-tree forest
+with depth 8 and minimum leaf size 5. Validation MAE was ₹164.72/day versus
+₹184.05/day for the selected 90-day formula. On the untouched 45-user test
+split, the forest MAE was ₹168.30/day versus ₹190.89/day for the same formula.
+The holdout MAE improved by about 11.8%. These are synthetic-only results, not
+real-user accuracy claims. Artifact:
 `ml/artifacts/discretionary_forecast.joblib`.
 
 ## Holdout comparison
 
 | Task | Selected model | Baseline | Test result | Summary |
 | --- | --- | --- | --- | --- |
-| Discretionary forecast | Random Forest | 90-day trailing average | MAE ₹169.04/day vs ₹189.33/day | Synthetic test MAE improved 10.7% |
-| Spending anomalies | Isolation Forest | Median/MAD rule | Precision 0.3045, recall 0.3088, FPR 0.64% vs precision 0.3051, recall 0.1263, FPR 0.26% | Higher recall and F1, with more false positives |
+| Discretionary forecast | Random Forest | 90-day trailing average | MAE ₹168.30/day vs ₹190.89/day | 11.8% lower MAE |
+| Spending anomalies | Isolation Forest | Median/MAD rule | Precision 0.2945, recall 0.3023 vs precision 0.3016, recall 0.1262 | Higher recall/F1, slightly lower precision |
 
-For the anomaly result, the Isolation Forest produced 201 false positives among
-31,418 normal examples; the median/MAD baseline produced 82. The false-positive
-rate is `FP / (FP + TN)`. Both comparisons use generated transactions and
-held-out synthetic users. They do not establish performance on real students
-or real bank data; these scores must not be described as real-world accuracy.
+Both comparisons use generated synthetic transactions and held-out synthetic
+users. They do not establish performance on real students or real bank data.
 
 ## Synthetic evaluation from the first frozen feature run
 
-Earlier feature-selection runs reported different scores, including 29.45%
-precision and 30.23% recall. Metrics above are recomputed from the currently
-versioned model artifact and its reproducible generated test split. Neither
-evaluation represents real-world accuracy; predictions are prompts for user
-review and the evidence is shown so users can judge each flag.
+On a fresh, disjoint 300-user dataset, validation selected the eight-feature
+model (F1 0.2624) over the seven-feature version (F1 0.1888). On the untouched
+45-user test split, Isolation Forest had precision 0.2945, recall 0.3023, and
+F1 0.2984. The validation-selected median/MAD rule had precision 0.3016,
+recall 0.1262, and F1 0.1780. This is a recall/F1 gain with slightly lower
+precision; the model produced more false positives (218 vs 88). These are
+synthetic-only results and should be treated as review prompts, not conclusions
+about user intent or real-world accuracy.

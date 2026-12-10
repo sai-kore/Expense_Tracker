@@ -47,13 +47,6 @@ function dateRangeForLocalDay(value, timezone = DEFAULT_TIMEZONE) {
   return { start, endExclusive };
 }
 
-function calendarDateInTimezone(value, timezone = DEFAULT_TIMEZONE) {
-  const date = value instanceof Date ? value : new Date(value);
-  if (!Number.isFinite(date.getTime())) throw new TypeError('Date must be valid');
-  const { year, month, day } = partsAt(date, timezone);
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
 function monthRangeForTimezone(monthValue, timezone = DEFAULT_TIMEZONE) {
   if (typeof monthValue !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthValue)) throw new TypeError('Month must use YYYY-MM format');
   const [year, month] = monthValue.split('-').map(Number);
@@ -68,4 +61,4 @@ function utcCalendarDate(value) {
   return new Date(`${value}T00:00:00.000Z`);
 }
 
-module.exports = { DEFAULT_TIMEZONE, assertTimezone, parseCalendarDate, dateRangeForLocalDay, calendarDateInTimezone, monthRangeForTimezone, utcCalendarDate };
+module.exports = { DEFAULT_TIMEZONE, assertTimezone, parseCalendarDate, dateRangeForLocalDay, monthRangeForTimezone, utcCalendarDate };

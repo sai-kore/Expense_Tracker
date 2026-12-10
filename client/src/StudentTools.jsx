@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './services/api.js';
-import SmartImportWizard from './components/SmartImportWizard.jsx';
 
 const money = (value) => value == null ? '—' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value) || 0);
 const dateToday = () => new Date().toISOString().slice(0, 10);
@@ -17,6 +16,8 @@ function Message({ children, error = false }) {
 export default function StudentToolsScreen() {
   const [description, setDescription] = useState('');
   const [suggestion, setSuggestion] = useState(null);
+  const [csvFile, setCsvFile] = useState(null);
+  const [csvRows, setCsvRows] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [bills, setBills] = useState([]);
   const [goals, setGoals] = useState([]);
@@ -26,28 +27,20 @@ export default function StudentToolsScreen() {
   const [holdingForm, setHoldingForm] = useState({ label: '', assetType: 'equity', currentValue: '', note: '' });
   const [holdingValues, setHoldingValues] = useState({});
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const demo = Boolean(window.sessionStorage.getItem('smartfin_demo_user'));
 
   async function refresh() {
-    setLoading(true);
-    setError('');
-    const results = await Promise.allSettled([
+    const [tx, upcoming, goalList, holdingList, savingsRules] = await Promise.allSettled([
       api.transactions({ limit: 100, type: 'expense' }), api.upcoming({ from: dateToday(), to: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10) }),
       api.goals({ limit: 100 }), api.holdings({ limit: 100 }), api.rules(),
     ]);
-    const [tx, upcoming, goalList, holdingList, savingsRules] = results;
-    setTransactions(tx.status === 'fulfilled' ? unwrapList(tx.value) : []);
-    setBills(upcoming.status === 'fulfilled' ? unwrapList(upcoming.value) : []);
-    setGoals(goalList.status === 'fulfilled' ? unwrapList(goalList.value) : []);
-    setHoldings(holdingList.status === 'fulfilled' ? holdingList.value.items || [] : []);
-    setExposure(holdingList.status === 'fulfilled' ? holdingList.value.exposure : null);
-    setRules(savingsRules.status === 'fulfilled' ? savingsRules.value : null);
-    const failed = results.filter((result) => result.status === 'rejected').length;
-    if (failed) setError(`${failed} planning service${failed === 1 ? '' : 's'} could not be loaded. Some data may be unavailable.`);
-    setLoading(false);
+    if (tx.status === 'fulfilled') setTransactions(unwrapList(tx.value));
+    if (upcoming.status === 'fulfilled') setBills(unwrapList(upcoming.value));
+    if (goalList.status === 'fulfilled') setGoals(unwrapList(goalList.value));
+    if (holdingList.status === 'fulfilled') { setHoldings(holdingList.value.items || []); setExposure(holdingList.value.exposure); }
+    if (savingsRules.status === 'fulfilled') setRules(savingsRules.value);
   }
   useEffect(() => { refresh(); }, []);
 
@@ -55,6 +48,29 @@ export default function StudentToolsScreen() {
     setBusy(true); setError(''); setMessage('');
     try { setSuggestion(await api.suggestCategory(description.trim())); }
     catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function previewCsv(file) {
+    if (!file) return;
+    setCsvFile(file); setCsvRows([]); setError(''); setMessage('');
+    if (file.size > 5 * 1024 * 1024) { setError('CSV file must be 5 MB or smaller.'); return; }
+    setBusy(true);
+    try { const result = await api.previewCsv(file); setCsvRows(result.rows || []); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  function updateCsvCategory(rowNumber, category) {
+    setCsvRows((rows) => rows.map((row) => row.rowNumber === rowNumber ? { ...row, category } : row));
+  }
+  async function importReviewedCsv() {
+    if (!csvFile || csvRows.some((row) => !row.category?.trim())) { setError('Choose a category for every row before importing.'); return; }
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const categories = Object.fromEntries(csvRows.map((row) => [String(row.rowNumber), row.category.trim()]));
+      const result = await api.importCsv(csvFile, categories);
+      setMessage(`Import finished: ${result.imported || 0} imported, ${result.duplicates || 0} duplicates, ${result.failed || 0} rows need attention.`);
+      setCsvRows([]); setCsvFile(null); await refresh();
+    } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
   async function saveIntent(transaction, intent) {
@@ -102,7 +118,6 @@ export default function StudentToolsScreen() {
   return <div>
     <div className="page-title"><div><span className="eyebrow">CONNECTED TO YOUR MONEY PLAN</span><h1>Smart Tools</h1><p>Review categories, bills, savings rules, and manually entered holdings.</p></div></div>
     {demo && <div className="data-note"><span>Demo workspace: changes stay in this browser and use illustrative data.</span></div>}
-    {loading && <div className="loading-strip"><span className="spinner"/> Loading planning data…</div>}
     <Message>{message}</Message><Message error>{error}</Message>
 
     <ToolCard title="Suggest an expense category" description="Merchant hints and a small Naive Bayes text model trained on synthetic examples provide suggestions. Review each result; confidence is not real-world validation.">
@@ -110,21 +125,21 @@ export default function StudentToolsScreen() {
       {suggestion && <p style={{ fontSize: 12, marginTop: 12 }}>{suggestion.category ? <><b>{suggestion.category}</b> · {suggestion.reason} ({Math.round((suggestion.confidence || 0) * 100)}% confidence)</> : suggestion.reason || 'No clear match. Choose a category manually.'}</p>}
     </ToolCard>
 
-    <ToolCard title="Smart Import Wizard" description="Upload a CSV statement, PDF statement/invoice, or receipt image. Map columns, review potential duplicates, edit extracted fields, and confirm only verified transactions.">
-      <SmartImportWizard onImportComplete={refresh} />
+    <ToolCard title="Import a CSV with category review" description="Preview suggestions, correct any row, then confirm. Genuine duplicate transactions are retained; retrying the exact same file is idempotent.">
+      <input type="file" accept=".csv,text/csv" onChange={(e) => previewCsv(e.target.files?.[0])} disabled={busy}/>
+      {csvRows.length > 0 && <><div style={{ overflowX: 'auto', marginTop: 14 }}><table className="data-table"><thead><tr><th>Row</th><th>Description</th><th>Suggested category</th><th>Reason</th></tr></thead><tbody>{csvRows.map((row) => <tr key={row.rowNumber}><td>{row.rowNumber}</td><td>{row.description}</td><td><input aria-label={`Category for row ${row.rowNumber}`} style={inputStyle} value={row.category || ''} onChange={(e) => updateCsvCategory(row.rowNumber, e.target.value)}/></td><td>{row.suggestionReason || (row.suggestedCategory ? 'Merchant match' : 'No suggestion')}</td></tr>)}</tbody></table></div><button style={{ ...buttonStyle, marginTop: 12 }} disabled={busy} onClick={importReviewedCsv}>{busy ? 'Importing…' : `Confirm ${csvRows.length} rows`}</button></>}
     </ToolCard>
 
     <ToolCard title="Self-reported purchase intent" description="These are your labels, not an AI conclusion. Unusual-spending prompts remain separate from intent.">
-      {transactions.length ? <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr><th>Date</th><th>Purchase</th><th>Amount</th><th>Your label</th></tr></thead><tbody>{transactions.slice(0, 30).map((tx) => <tr key={tx.id || tx._id}><td>{String(tx.date || '').slice(0, 10)}</td><td>{tx.description}</td><td>{money(tx.amount)}</td><td><select aria-label={`Intent for ${tx.description}`} style={inputStyle} value={tx.spendingIntent || ''} onChange={(e) => saveIntent(tx, e.target.value)}><option value="">Not labeled</option><option value="planned">Planned</option><option value="impulse">Impulse / unplanned</option></select></td></tr>)}</tbody></table></div> : <p style={{ fontSize: 12 }}>{loading ? 'Loading expenses…' : 'No expenses to label yet.'}</p>}
+      {transactions.length ? <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr><th>Date</th><th>Purchase</th><th>Amount</th><th>Your label</th></tr></thead><tbody>{transactions.slice(0, 30).map((tx) => <tr key={tx.id || tx._id}><td>{String(tx.date || '').slice(0, 10)}</td><td>{tx.description}</td><td>{money(tx.amount)}</td><td><select aria-label={`Intent for ${tx.description}`} style={inputStyle} value={tx.spendingIntent || ''} onChange={(e) => saveIntent(tx, e.target.value)}><option value="">Not labeled</option><option value="planned">Planned</option><option value="impulse">Impulse / unplanned</option></select></td></tr>)}</tbody></table></div> : <p style={{ fontSize: 12 }}>No expenses to label yet.</p>}
     </ToolCard>
 
     <ToolCard title="Monthly fixed-bill status" description="Each month has its own planned or paid occurrence. Marking a bill paid can link an existing expense transaction.">
-      {bills.length ? bills.map((bill) => <div key={bill.occurrenceId || bill.sourcePlanId + bill.dueDate} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderBottom: '1px solid var(--border)' }}><div style={{ flex: '1 1 180px' }}><b style={{ fontSize: 12 }}>{bill.name}</b><small style={{ display: 'block', fontSize: 11, color: 'var(--muted)' }}>{bill.dueDate} · {money(bill.amount)} · {bill.status}</small></div>{bill.status === 'paid' ? <button style={{ ...buttonStyle, background: '#6b7280' }} disabled={busy} onClick={() => setBillStatus(bill, 'planned')}>Mark planned</button> : <><select id={`bill-tx-${bill.occurrenceId}`} style={inputStyle} defaultValue=""><option value="">No linked transaction</option>{transactions.map((tx) => <option key={tx.id || tx._id} value={tx.id || tx._id}>{tx.description} · {money(tx.amount)}</option>)}</select><button style={buttonStyle} disabled={busy} onClick={() => setBillStatus(bill, 'paid', document.getElementById(`bill-tx-${bill.occurrenceId}`)?.value)}>Mark paid</button></>}</div>) : <p style={{ fontSize: 12 }}>{loading ? 'Loading planned bills…' : 'No planned fixed bills due in the next 90 days.'}</p>}
+      {bills.length ? bills.map((bill) => <div key={bill.occurrenceId || bill.sourcePlanId + bill.dueDate} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderBottom: '1px solid var(--border)' }}><div style={{ flex: '1 1 180px' }}><b style={{ fontSize: 12 }}>{bill.name}</b><small style={{ display: 'block', fontSize: 11, color: 'var(--muted)' }}>{bill.dueDate} · {money(bill.amount)} · {bill.status}</small></div>{bill.status === 'paid' ? <button style={{ ...buttonStyle, background: '#6b7280' }} disabled={busy} onClick={() => setBillStatus(bill, 'planned')}>Mark planned</button> : <><select id={`bill-tx-${bill.occurrenceId}`} style={inputStyle} defaultValue=""><option value="">No linked transaction</option>{transactions.map((tx) => <option key={tx.id || tx._id} value={tx.id || tx._id}>{tx.description} · {money(tx.amount)}</option>)}</select><button style={buttonStyle} disabled={busy} onClick={() => setBillStatus(bill, 'paid', document.getElementById(`bill-tx-${bill.occurrenceId}`)?.value)}>Mark paid</button></>}</div>) : <p style={{ fontSize: 12 }}>No planned fixed bills due in the next 90 days.</p>}
     </ToolCard>
 
     <ToolCard title="Low-spend streak check" description="The check is idempotent for your local day. It only creates a virtual savings entry when the history and configured rule qualify.">
       <button style={buttonStyle} disabled={busy || !rules?.lowSpendStreakEnabled} onClick={checkStreak}>Check today’s streak</button>{!rules?.lowSpendStreakEnabled && <span style={{ marginLeft: 10, fontSize: 11, color: 'var(--muted)' }}>Enable the low-spend rule in Savings first.</span>}
-      <p style={{ fontSize: 11, margin: '10px 0 0', color: 'var(--muted)' }}>{rules?.lastEvaluatedAt ? `Last evaluated ${new Date(rules.lastEvaluatedAt).toLocaleString()} · ${String(rules.lastEvaluationStatus || 'complete').replaceAll('_', ' ')}` : 'No streak evaluation recorded yet.'}</p>
     </ToolCard>
 
     <ToolCard title="Manual holdings and exposure guide" description="Enter values yourself. This does not connect to market prices or execute investments.">
