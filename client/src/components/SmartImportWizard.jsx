@@ -15,7 +15,7 @@ function confidenceBadge(conf) {
   const bg = pct >= 75 ? '#e6f6ef' : pct >= 50 ? '#fef6e0' : '#fdecec';
   const color = pct >= 75 ? '#1d6b4c' : pct >= 50 ? '#8a5a00' : '#a93535';
   return (
-    <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: bg, color }}>
+    <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: bg, color }}>
       {pct}% conf
     </span>
   );
@@ -284,6 +284,7 @@ export default function SmartImportWizard({ onImportComplete }) {
           </p>
           <input
             type="file"
+            className="smart-file-input"
             aria-label="Upload statement or receipt"
             accept=".csv,text/csv,.pdf,application/pdf,image/jpeg,image/png,image/webp"
             disabled={busy}
@@ -366,7 +367,7 @@ export default function SmartImportWizard({ onImportComplete }) {
 
           {sampleRows.length > 0 && (
             <div style={{ overflowX: 'auto', marginBottom: 14 }}>
-              <table className="data-table" style={{ fontSize: 11 }}>
+              <table className="data-table" style={{ fontSize: 13 }}>
                 <thead>
                   <tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr>
                 </thead>
@@ -410,7 +411,7 @@ export default function SmartImportWizard({ onImportComplete }) {
                 </p>
               )}
               {showRawText && extractionMeta.rawTextPreview && (
-                <pre style={{ marginTop: 8, padding: 8, background: '#fff', borderRadius: 6, fontSize: 11, maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                <pre style={{ marginTop: 8, padding: 8, background: '#fff', borderRadius: 6, fontSize: 12, maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
                   {extractionMeta.rawTextPreview}
                 </pre>
               )}
@@ -532,7 +533,7 @@ export default function SmartImportWizard({ onImportComplete }) {
                           onChange={(e) => updateRow(row._id, { reference: e.target.value })}
                         />
                       </td>
-                      <td style={{ fontSize: 11, minWidth: 160 }}>
+                      <td style={{ fontSize: 13, minWidth: 160 }}>
                         {confidenceBadge(row.confidence)}
                         {row.parseError && <div style={{ color: '#a93535', marginTop: 3 }}>{row.parseError}</div>}
                         {row.duplicateStatus === 'exact_match' && (

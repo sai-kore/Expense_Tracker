@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Coins, Lightbulb, PiggyBank, Plus, Settings, Shield, ShieldAlert, Target, TrendingUp, X } from 'lucide-react';
 import { Line, LineChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from './services/api.js';
+import PageSkeleton from './components/PageSkeleton.jsx';
 
 const cash = value => value == null
   ? '—'
@@ -252,7 +253,7 @@ export default function SavingsScreen() {
         <button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={17}/> Add Goal</button>
       </div>
     </div>
-    {loading && <div className="loading-strip"><span className="spinner"/> Loading savings data…</div>}
+    {loading && <PageSkeleton label="Loading savings data"/>}
     {loadError && <div className="alert-box" role="alert">{loadError}<button type="button" className="text-link" onClick={load} disabled={loading}>Retry</button></div>}
     {error && <div className="data-note" role="status">{error}</div>}
     <div className="screen-stats four">
@@ -280,7 +281,7 @@ export default function SavingsScreen() {
       <Box id="savings-rules">
         <h3>Automated Micro-Savings</h3>
         {[['roundUpEnabled', 'Round-Up Savings', 'Save spare change from each spend'], ['lowSpendStreakEnabled', 'Low-Spending Streak', 'Celebrate careful spending'], ['weeklyContributionEnabled', 'Weekly Contribution', 'Automatically earmark a fixed amount once each week']].map(([key, label, description]) =>
-          <div className="rule-row" key={key}><div><b>{label}</b><small>{description}</small></div><button className={`toggle ${rules?.[key] ? 'on' : ''}`} onClick={() => toggle(key)} disabled={!rules} aria-label={`Toggle ${label}`}><i/></button></div>)}
+          <div className="rule-row" key={key}><div><b>{label}</b><small>{description}</small></div><button type="button" role="switch" aria-checked={Boolean(rules?.[key])} className={`toggle ${rules?.[key] ? 'on' : ''}`} onClick={() => toggle(key)} disabled={!rules} aria-label={`Toggle ${label}`}><i aria-hidden="true"/></button></div>)}
         <div className="daily-limit-rule"><label htmlFor="daily-saving-limit">Daily savings limit<input id="daily-saving-limit" type="number" min="0" step="1" value={dailyLimit} onChange={event => setDailyLimit(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveDailyLimit}>Save limit</button></div>
         <div className="daily-limit-rule"><label htmlFor="monthly-saving-limit">Monthly savings limit<input id="monthly-saving-limit" type="number" min="0" step="1" value={monthlyLimit} onChange={event => setMonthlyLimit(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveMonthlyLimit}>Save monthly</button></div>
         <div className="daily-limit-rule"><label htmlFor="weekly-contribution-amount">Weekly contribution amount<input id="weekly-contribution-amount" type="number" min="0.01" step="0.01" value={weeklyContributionAmount} onChange={event => setWeeklyContributionAmount(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveWeeklyContributionAmount}>Save amount</button></div>
