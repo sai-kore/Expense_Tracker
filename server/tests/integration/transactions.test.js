@@ -50,6 +50,7 @@ describe('transactions and CSV import API', () => {
       description: 'Canteen lunch', amount: 120.5, type: 'expense', category: 'Food', date: `${month}-03`, notes: 'Lunch',
     }).expect(201);
     expect(expense.body.data).toMatchObject({ description: 'Canteen lunch', amount: 120.5, type: 'expense', category: 'food', source: 'manual' });
+    expect(expense.body.data.date).toBe(`${month}-03`);
     expect(expense.body.data.id).toBeTruthy();
 
     await agent.post('/api/v1/transactions').send({ description: 'Allowance', amount: 1000, type: 'income', category: 'allowance', date: `${month}-04` }).expect(201);

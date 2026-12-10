@@ -164,6 +164,17 @@ describe('Stage 9 health, liquidity, alerts, and what-if', () => {
     expect(extra.body.data.emergencyActions).toMatchObject({ protectEssentialExpenses: true, pauseSuggestedInvestmentContributions: true, essentialExpensesNext30Days: 400 });
     expect(extra.body.data.emergencyActions.optionalExpensesToReview[0]).toMatchObject({ name: 'Streaming', monthlyAmount: 50 });
 
+    const adjusted = await agent.post('/api/v1/what-if').send({
+      scenario: 'extra_expense', amount: 250, durationMonths: 1,
+      actualCash: 2000, upcomingEssentialExpenses: 100,
+    }).expect(200);
+    expect(adjusted.body.data.baseline).toMatchObject({
+      actualCash: 2000, upcomingEssentialExpenses: 100, availableToSpend: 1850,
+    });
+    expect(adjusted.body.data.projected).toMatchObject({
+      actualCashEquivalent: 1750, availableToSpend: 1600,
+    });
+
     const savings = await agent.post('/api/v1/what-if').send({ scenario: 'savings_increase', amount: 100, durationMonths: 3 }).expect(200);
     expect(savings.body.data.projected).toMatchObject({ actualCashEquivalent: 1000, goalImpact: 300 });
     const income = await agent.post('/api/v1/what-if').send({ scenario: 'income_reduction', amount: 500, durationMonths: 1 }).expect(200);

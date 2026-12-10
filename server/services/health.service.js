@@ -7,7 +7,7 @@ const InvestmentSimulation = require('../models/InvestmentSimulation');
 const riskService = require('./risk.service');
 const forecastService = require('./forecast.service');
 const expensesService = require('./expenses.service');
-const { DEFAULT_TIMEZONE, monthRangeForTimezone } = require('../utils/date');
+const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone } = require('../utils/date');
 const { paiseToRupees } = require('../utils/money');
 
 const WEIGHTS = Object.freeze({ budgetAdherence: 25, savingsConsistency: 25, expenseStability: 20, emergencyLiquidity: 20, investmentAffordability: 10 });
@@ -62,14 +62,24 @@ async function monthlySavingsConsistency(userId, profile, month, timezone) {
   return ratios.reduce((sum, value) => sum + value, 0) / ratios.length * 100;
 }
 
-async function expenseStability(userId, month, timezone) {
+async function expenseStability(userId, month, timezone, asOf = new Date()) {
   const windows = monthWindow(month, timezone);
+  const today = expensesService.localDateString(asOf, timezone);
+  const currentMonth = today.slice(0, 7);
   const values = await Promise.all(windows.map(async (window) => {
+    if (window.month > currentMonth) return null;
+    const isCurrentMonth = window.month === currentMonth;
+    const daysObserved = isCurrentMonth
+      ? Number(today.slice(-2))
+      : new Date(Date.UTC(Number(window.month.slice(0, 4)), Number(window.month.slice(5, 7)), 0)).getUTCDate();
+    const endExclusive = isCurrentMonth
+      ? dateRangeForLocalDay(today, timezone).endExclusive
+      : window.endExclusive;
     const rows = await Transaction.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId), type: 'expense', date: { $gte: window.start, $lt: window.endExclusive } } },
+      { $match: { userId: new mongoose.Types.ObjectId(userId), type: 'expense', date: { $gte: window.start, $lt: endExclusive } } },
       { $group: { _id: null, totalPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
     ]);
-    return rows[0] ? rows[0].totalPaise : null;
+    return rows[0] ? rows[0].totalPaise / daysObserved : null;
   }));
   const observed = values.filter((value) => value !== null);
   if (observed.length < 2) return null;
@@ -93,7 +103,7 @@ async function getFinancialHealth(userId, requestedMonth) {
   const [budget, savingsScore, stabilityScore, liquidity, latestSimulation] = await Promise.all([
     budgetAdherence(userId, month, timezone),
     monthlySavingsConsistency(userId, profile, month, timezone),
-    expenseStability(userId, month, timezone),
+    expenseStability(userId, month, timezone, asOf),
     riskService.getLiquidity(userId, { horizonDays: 30 }),
     InvestmentSimulation.findOne({ userId }).sort({ createdAt: -1, _id: -1 }).lean(),
   ]);

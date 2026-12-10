@@ -8,7 +8,15 @@ const { paiseToRupees } = require('../utils/money');
 const DISCRETIONARY = new Set(['food', 'groceries', 'entertainment', 'shopping', 'subscriptions', 'personal care', 'other']);
 const ORDER_TERMS = /swiggy|zomato|blinkit|zepto|instamart|eatclub|faasos|dominos|pizza hut|mcdonald|kfc/i;
 function localParts(date, timezone) {
-  return Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(date).filter((part) => part.type !== 'literal').map(({ type, value }) => [type, value]));
+  return Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date).filter((part) => part.type !== 'literal').map(({ type, value }) => [type, value]));
+}
+function purchaseTimeTriggers(transaction, timezone) {
+  const local = localParts(new Date(transaction.date), timezone);
+  const triggers = [];
+  if (['Sat', 'Sun'].includes(local.weekday)) triggers.push('weekend_purchase');
+  const isExactMidnight = Number(local.hour) === 0 && Number(local.minute) === 0 && Number(local.second) === 0;
+  if (!isExactMidnight && (Number(local.hour) >= 22 || Number(local.hour) < 5)) triggers.push('late_night_entry');
+  return triggers;
 }
 function weekKey(day) {
   const date = new Date(day + 'T00:00:00Z');
@@ -59,9 +67,7 @@ async function getImpulseReport(userId, month) {
     spentBefore.set(category, (spentBefore.get(category) || 0) + tx.amountPaise);
     const key = weekKey(day);
     if (ORDER_TERMS.test(tx.description || '') && (byWeekOrder.get(key) || 0) >= 3) triggers.push('three_or_more_delivery_orders_in_week');
-    const local = localParts(new Date(tx.createdAt || tx.date), timezone);
-    if (['Sat', 'Sun'].includes(local.weekday)) triggers.push('weekend_purchase');
-    if (Number(local.hour) >= 22 || Number(local.hour) < 5) triggers.push('late_night_entry');
+    triggers.push(...purchaseTimeTriggers(tx, timezone));
     if (mlFlagIds.has(id)) triggers.push('isolation_forest_hit');
     if (!triggers.length) continue;
     flagged.push({ transactionId: id, description: tx.description, amount: paiseToRupees(tx.amountPaise), category: tx.category, date: new Date(tx.date).toISOString(), triggers, impulseScore: Math.min(100, Math.round(triggers.length / 7 * 100)), spendingIntent: tx.spendingIntent || null });
@@ -79,4 +85,4 @@ async function getImpulseReport(userId, month) {
     syntheticModelNotice: 'Isolation Forest signals, when present, come from synthetic training data.',
   };
 }
-module.exports = { getImpulseReport, DISCRETIONARY, weekKey };
+module.exports = { getImpulseReport, DISCRETIONARY, weekKey, purchaseTimeTriggers };

@@ -2,7 +2,7 @@ const Transaction = require('../models/Transaction');
 const SavingsEntry = require('../models/SavingsEntry');
 const Profile = require('../models/Profile');
 const { rupeesToPaise, paiseToRupees } = require('../utils/money');
-const { DEFAULT_TIMEZONE, dateRangeForLocalDay, monthRangeForTimezone } = require('../utils/date');
+const { DEFAULT_TIMEZONE, calendarDateInTimezone, dateRangeForLocalDay, monthRangeForTimezone } = require('../utils/date');
 const { paginationMeta } = require('../utils/pagination');
 const { HttpError } = require('../utils/errors');
 const { suggestCategory } = require('./categoryClassifier.service');
@@ -19,11 +19,11 @@ function eventDate(value, timezone) {
   return result;
 }
 
-function transactionDto(doc) {
+function transactionDto(doc, timezone = DEFAULT_TIMEZONE) {
   const item = typeof doc.toObject === 'function' ? doc.toObject() : doc;
   return {
     id: String(item._id), description: item.description, amount: paiseToRupees(item.amountPaise),
-    type: item.type, category: item.category, date: new Date(item.date).toISOString(),
+    type: item.type, category: item.category, date: calendarDateInTimezone(item.date, timezone),
     source: item.source, categorySource: item.categorySource || 'user', createdAt: new Date(item.createdAt).toISOString(),
     ...(item.spendingIntent ? { spendingIntent: item.spendingIntent } : {}),
     ...(item.notes ? { notes: item.notes } : {}),
@@ -46,7 +46,7 @@ async function createTransaction(userId, body) {
     notes: body.notes || '',
     source: 'manual',
   });
-  const dto = transactionDto(doc);
+  const dto = transactionDto(doc, timezone);
   try {
     const automaticSavings = await require('./savings.service').autoRoundUpForTransaction(userId, doc);
     return automaticSavings ? { ...dto, automaticSavings } : dto;
@@ -77,13 +77,14 @@ async function listTransactions(userId, query) {
     Transaction.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
     Transaction.countDocuments(filter),
   ]);
-  return { items: docs.map(transactionDto), pagination: paginationMeta(page, limit, total) };
+  return { items: docs.map((doc) => transactionDto(doc, timezone)), pagination: paginationMeta(page, limit, total) };
 }
 
 async function getTransaction(userId, id) {
+  const timezone = await getTimezone(userId);
   const doc = await Transaction.findOne({ _id: id, userId }).lean();
   if (!doc) throw new HttpError(404, 'NOT_FOUND', 'Transaction was not found');
-  return transactionDto(doc);
+  return transactionDto(doc, timezone);
 }
 
 async function assertNoSavingsDependency(userId, transactionId) {
@@ -93,6 +94,7 @@ async function assertNoSavingsDependency(userId, transactionId) {
 }
 
 async function updateTransaction(userId, id, body) {
+  const timezone = await getTimezone(userId);
   const doc = await Transaction.findOne({ _id: id, userId });
   if (!doc) throw new HttpError(404, 'NOT_FOUND', 'Transaction was not found');
   await assertNoSavingsDependency(userId, doc._id);
@@ -102,9 +104,9 @@ async function updateTransaction(userId, id, body) {
   if (body.category !== undefined) { doc.category = body.category; doc.categorySource = 'user'; }
   if (body.spendingIntent !== undefined) doc.spendingIntent = body.spendingIntent || undefined;
   if (body.notes !== undefined) doc.notes = body.notes;
-  if (body.date !== undefined) doc.date = eventDate(body.date, await getTimezone(userId));
+  if (body.date !== undefined) doc.date = eventDate(body.date, timezone);
   await doc.save();
-  return transactionDto(doc);
+  return transactionDto(doc, timezone);
 }
 
 async function deleteTransaction(userId, id) {
