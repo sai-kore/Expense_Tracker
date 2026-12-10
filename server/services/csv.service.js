@@ -73,12 +73,12 @@ function resolveMapping(headers, supplied) {
   return resolved;
 }
 
-function parseCsvDate(value, dateFormat, timezone) {
+function parseCsvEventDate(value, dateFormat, timezone) {
   const raw = String(value || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return dateRangeForLocalDay(raw, timezone).start;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { date: dateRangeForLocalDay(raw, timezone).start, hasPurchaseTime: false };
   if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)) {
     const instant = new Date(raw);
-    if (Number.isFinite(instant.getTime())) return instant;
+    if (Number.isFinite(instant.getTime())) return { date: instant, hasPurchaseTime: true };
   }
   if (!dateFormat || !DATE_FORMATS.has(dateFormat)) throw new Error('Ambiguous date; supply dateFormat');
   const separator = dateFormat.includes('/') ? '/' : '-';
@@ -91,7 +91,11 @@ function parseCsvDate(value, dateFormat, timezone) {
   const month = values['MM'];
   const day = values['DD'];
   const canonical = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  return dateRangeForLocalDay(canonical, timezone).start;
+  return { date: dateRangeForLocalDay(canonical, timezone).start, hasPurchaseTime: false };
+}
+
+function parseCsvDate(value, dateFormat, timezone) {
+  return parseCsvEventDate(value, dateFormat, timezone).date;
 }
 
 function normalizeType(value) {
@@ -218,8 +222,8 @@ async function importCsv(userId, file, form = {}) {
         const categorySource = providedCategory ? 'user' : 'auto';
         const autoCategorisedRow = !providedCategory;
         if (category.length > 40) throw Object.assign(new Error('Category must be at most 40 characters'), { field: 'category' });
-        let date;
-        try { date = parseCsvDate(rowValue(row, mapping.date), dateFormat, timezone); }
+        let eventDate;
+        try { eventDate = parseCsvEventDate(rowValue(row, mapping.date), dateFormat, timezone); }
         catch (error) { error.field = 'date'; throw error; }
         const transaction = {
           userId,
@@ -228,7 +232,7 @@ async function importCsv(userId, file, form = {}) {
           type,
           category,
           categorySource,
-          date,
+          ...eventDate,
           notes: '',
           source: 'csv',
           importId: batch._id,
@@ -327,4 +331,4 @@ async function importCsv(userId, file, form = {}) {
   return { imported, duplicates, failed, autoCategorised, errors, ...(automaticRoundUps ? { automaticRoundUps } : {}) };
 }
 
-module.exports = { importCsv, previewCsv, parseCsv, resolveMapping, parseCsvDate, MAX_FILE_BYTES, MAX_ROWS };
+module.exports = { importCsv, previewCsv, parseCsv, resolveMapping, parseCsvDate, parseCsvEventDate, MAX_FILE_BYTES, MAX_ROWS };

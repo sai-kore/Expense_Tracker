@@ -4,6 +4,7 @@ const Transaction = require('../models/Transaction');
 const { DEFAULT_TIMEZONE, monthRangeForTimezone } = require('../utils/date');
 const { paiseToRupees } = require('../utils/money');
 const { parsePagination, paginationMeta } = require('../utils/pagination');
+const { HttpError } = require('../utils/errors');
 const { monthSerial, monthFromSerial } = require('./forecast.service');
 const expensesService = require('./expenses.service');
 const mlAnomalyClient = require('./mlAnomalyClient.service');
@@ -85,25 +86,54 @@ async function findAnomalies(userId, query) {
       severity,
       signals,
       reason: reasons.join(' '),
+      method: 'explainable_rules',
+      modelMethod: mlConfigured ? 'unavailable' : 'disabled',
+      feedback: transaction.anomalyFeedback || null,
+      evidence: reasons,
       ...(average > 0 ? { baselineAmount: paiseToRupees(Math.round(average)) } : {}),
       ...(dayCategoryCount >= 3 ? { sameDayCategoryCount: dayCategoryCount } : {}),
     });
   }
-  let modelServiceStatus;
+  let modelServiceStatus = mlConfigured ? 'not_used' : 'disabled';
+  const modelPredictionMethods = { isolation_forest: 0, median_mad_cold_start: 0, unavailable: 0, disabled: 0 };
+  if (!mlConfigured) modelPredictionMethods.disabled = transactions.length;
   if (mlConfigured && transactions.length) {
     const mlResult = await mlAnomalyClient.predictAnomalies(modelHistory, transactions, timezone);
     modelServiceStatus = mlResult.status;
+    if (modelServiceStatus === 'available') {
+      for (const prediction of mlResult.predictions) {
+        if (Object.hasOwn(modelPredictionMethods, prediction.method)) modelPredictionMethods[prediction.method] += 1;
+      }
+    } else {
+      modelPredictionMethods.unavailable = transactions.length;
+    }
+    const predictionById = new Map(mlResult.predictions.map((prediction) => [
+      String(prediction.transaction_id), prediction,
+    ]));
+    for (const candidate of candidates) {
+      const prediction = predictionById.get(candidate.transactionId);
+      candidate.modelMethod = prediction?.method || (modelServiceStatus === 'available' ? 'not_scored' : 'unavailable');
+    }
     const transactionById = new Map(transactions.map((transaction) => [String(transaction._id), transaction]));
     const candidateById = new Map(candidates.map((candidate) => [candidate.transactionId, candidate]));
     for (const prediction of mlResult.predictions) {
       if (prediction.method !== 'isolation_forest' || prediction.model_eligible !== true || prediction.is_anomaly !== true) continue;
       const transaction = transactionById.get(String(prediction.transaction_id));
       if (!transaction) continue;
-      const reason = 'Experimental Isolation Forest signal trained on synthetic data; review this expense.';
+      const evidence = Array.isArray(prediction.evidence)
+        ? prediction.evidence.map((item) => item?.description).filter((item) => typeof item === 'string')
+        : [];
+      const reason = [
+        ...evidence,
+        'Experimental Isolation Forest signal trained on synthetic data; review this expense.',
+      ].join(' ');
       const existing = candidateById.get(String(transaction._id));
       if (existing) {
         existing.signals.push('experimental_isolation_forest');
         existing.reason = `${existing.reason} ${reason}`;
+        existing.evidence.push(...evidence);
+        existing.method = 'explainable_rules_and_isolation_forest';
+        existing.modelMethod = 'isolation_forest';
         existing.modelScore = Number(prediction.score);
       } else {
         if (query.severity && query.severity !== 'low') continue;
@@ -115,6 +145,10 @@ async function findAnomalies(userId, query) {
           severity: 'low',
           signals: ['experimental_isolation_forest'],
           reason,
+          method: 'isolation_forest',
+          modelMethod: 'isolation_forest',
+          feedback: transaction.anomalyFeedback || null,
+          evidence,
           modelScore: Number(prediction.score),
         };
         candidates.push(item);
@@ -132,9 +166,22 @@ async function findAnomalies(userId, query) {
       dataQuality,
       baselineMonths: 3,
       categoriesWithBaseline: baselineMap.size,
-      ...(modelServiceStatus ? { mlModelStatus: modelServiceStatus } : {}),
+      mlModelStatus: modelServiceStatus,
+      modelPredictionMethods,
     },
   };
 }
 
-module.exports = { findAnomalies, scoreAnomaly };
+async function setAnomalyFeedback(userId, transactionId, feedback) {
+  const transaction = await Transaction.findOneAndUpdate(
+    { _id: transactionId, userId, type: 'expense' },
+    { $set: { anomalyFeedback: feedback } },
+    { returnDocument: 'after', runValidators: true },
+  ).select('_id anomalyFeedback').lean();
+  if (!transaction) {
+    throw new HttpError(404, 'NOT_FOUND', 'Expense transaction was not found');
+  }
+  return { transactionId: String(transaction._id), feedback: transaction.anomalyFeedback };
+}
+
+module.exports = { findAnomalies, scoreAnomaly, setAnomalyFeedback };

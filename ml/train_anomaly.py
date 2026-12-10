@@ -71,16 +71,22 @@ def labels(rows: list[dict[str, Any]]) -> np.ndarray:
 def binary_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float | int]:
     tp = int(np.sum((actual == 1) & (predicted == 1)))
     fp = int(np.sum((actual == 0) & (predicted == 1)))
+    tn = int(np.sum((actual == 0) & (predicted == 0)))
     fn = int(np.sum((actual == 1) & (predicted == 0)))
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
+    false_positive_rate = fp / (fp + tn) if fp + tn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    return {'precision': precision, 'recall': recall, 'f1': f1, 'tp': tp, 'fp': fp, 'fn': fn}
+    return {
+        'precision': precision, 'recall': recall, 'false_positive_rate': false_positive_rate,
+        'f1': f1, 'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn,
+    }
 
 
 def format_metrics(metrics: dict[str, Any]) -> str:
     return (f"precision={metrics['precision']:.4f} recall={metrics['recall']:.4f} "
-            f"f1={metrics['f1']:.4f} tp={metrics['tp']} fp={metrics['fp']} fn={metrics['fn']}")
+            f"fpr={metrics['false_positive_rate']:.4f} f1={metrics['f1']:.4f} "
+            f"tp={metrics['tp']} fp={metrics['fp']} tn={metrics['tn']} fn={metrics['fn']}")
 
 
 def main() -> None:

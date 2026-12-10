@@ -2,7 +2,7 @@ jest.mock('../../models/Transaction', () => ({ aggregate: jest.fn() }));
 
 const Transaction = require('../../models/Transaction');
 const { dateRangeForLocalDay } = require('../../utils/date');
-const { expenseStability } = require('../../services/health.service');
+const { expenseStability, ratingFor, recommendationsFor } = require('../../services/health.service');
 
 function daysInMonth(month) {
   const [year, monthNumber] = month.split('-').map(Number);
@@ -12,6 +12,33 @@ function daysInMonth(month) {
 describe('financial health expense stability', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe('financial health ratings and recommendations', () => {
+    test.each([
+      [null, 'insufficient_data'],
+      [39, 'needs_attention'],
+      [40, 'fair'],
+      [59, 'fair'],
+      [60, 'good'],
+      [79, 'good'],
+      [80, 'strong'],
+    ])('rates score %s as %s', (score, expected) => {
+      expect(ratingFor(score)).toBe(expected);
+    });
+
+    test('uses the score band and lowest available factor in recommendations', () => {
+      const components = {
+        expenseStability: { score: 45 },
+        emergencyLiquidity: { score: 80 },
+      };
+      const recommendations = recommendationsFor(58, 'fair', components, [], ['budgetAdherence']);
+
+      expect(recommendations[0]).toContain('fair (58/100)');
+      expect(recommendations[0]).toContain('expense stability (45/100)');
+      expect(recommendations.some((item) => item.includes('missing factors'))).toBe(true);
+      expect(recommendations.some((item) => item.includes('investment contribution'))).toBe(false);
+    });
   });
 
   test('normalizes a partial current month to observed days and excludes later dates', async () => {

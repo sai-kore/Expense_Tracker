@@ -19,6 +19,11 @@ function localToday() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 function localDay(day) { return `${localToday().slice(0, 7)}-${String(day).padStart(2, '0')}`; }
+function dateAfter(date, days) {
+  const result = new Date(`${date}T00:00:00.000Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
 async function setProfile(agent, { openingBalance = 1000, savingsTarget = 100, fixedExpenses = [], monthlyAllowance = 10000 } = {}) {
   await agent.put('/api/v1/profile').send({
     monthlyAllowance, monthlyStipend: 0, monthlyOtherIncome: 0,
@@ -63,12 +68,53 @@ describe('Stage 9 health, liquidity, alerts, and what-if', () => {
     await setProfile(agent, { openingBalance: 2000, fixedExpenses: [{ name: 'Hostel', amount: 500, category: 'housing', dueDay: todayDay(), isEssential: true }] });
     for (const offset of [-3, -2, -1]) await addExpense(userId, `${shiftMonth(currentMonth(), offset)}-10`, 100);
     const affordable = await agent.get('/api/v1/risk/liquidity?proposedMonthlyInvestment=1500&horizonDays=30').expect(200);
-    expect(affordable.body.data).toMatchObject({ actualCash: 2000, upcomingEssentialExpenses: 500, availableToSpend: 1500, emergencyTarget: 500, proposedMonthlyInvestment: 1500, affordable: true });
+    expect(affordable.body.data).toMatchObject({ actualCash: 2000, upcomingEssentialExpenses: 500, availableToSpend: 1500, emergencyTarget: 500, proposedMonthlyInvestment: 1500, affordable: false });
     expect(affordable.body.data.runwayDays).toBeGreaterThan(0);
     const tooLarge = await agent.get('/api/v1/risk/liquidity?proposedMonthlyInvestment=1500.01').expect(200);
     expect(tooLarge.body.data.affordable).toBe(false);
     await agent.get('/api/v1/risk/liquidity?horizonDays=91').expect(422);
     await agent.get('/api/v1/risk/liquidity?proposedMonthlyInvestment=-1').expect(422);
+  });
+
+  test('manages recurring expense plans and uses active occurrences in liquidity calculations', async () => {
+    const { agent } = await authenticatedAgent({ profile: false });
+    const today = localToday();
+    const dueDay = Number(today.slice(-2));
+    const dueMonth = Number(today.slice(5, 7));
+    const profileBody = {
+      monthlyAllowance: 10000, monthlyStipend: 0, monthlyOtherIncome: 0,
+      openingBalance: 10000, openingBalanceAsOf: today, savingsTarget: 0,
+      timezone: 'Asia/Kolkata', riskTolerance: 'low',
+      fixedExpenses: [
+        { name: 'Hostel fees', amount: 500, category: 'housing', dueDay, isEssential: true },
+        { name: 'Transport pass', amount: 200, category: 'transport', dueDay, dueMonth, recurrence: 'quarterly', isEssential: true },
+        { name: 'Old subscription', amount: 100, category: 'subscriptions', dueDay, isEssential: false, isActive: false },
+      ],
+    };
+    const created = await agent.put('/api/v1/profile').send(profileBody).expect(200);
+    const [hostel, pass] = created.body.data.fixedExpenses;
+    expect(hostel).toMatchObject({ name: 'Hostel fees', recurrence: 'monthly', isActive: true });
+    expect(pass).toMatchObject({ name: 'Transport pass', recurrence: 'quarterly', dueMonth, isActive: true });
+
+    const query = `from=${today}&to=${dateAfter(today, 30)}`;
+    const upcoming = await agent.get(`/api/v1/expenses/upcoming?${query}`).expect(200);
+    expect(upcoming.body.data.map((item) => item.amount).sort((a, b) => a - b)).toEqual([500, 600]);
+    const liquidity = await agent.get('/api/v1/risk/liquidity?horizonDays=30').expect(200);
+    expect(liquidity.body.data).toMatchObject({ upcomingPlannedBills: 1100, upcomingEssentialExpenses: 1100 });
+
+    profileBody.fixedExpenses = [{
+      ...profileBody.fixedExpenses[0], id: hostel.id, name: 'Hostel and mess', amount: 700,
+    }];
+    const updated = await agent.put('/api/v1/profile').send(profileBody).expect(200);
+    expect(updated.body.data.fixedExpenses).toHaveLength(1);
+    expect(updated.body.data.fixedExpenses[0]).toMatchObject({ id: hostel.id, name: 'Hostel and mess', amount: 700 });
+    expect((await agent.get(`/api/v1/expenses/upcoming?${query}`).expect(200)).body.data.map((item) => item.amount)).toEqual([700]);
+    expect((await agent.get('/api/v1/risk/liquidity?horizonDays=30').expect(200)).body.data.upcomingPlannedBills).toBe(700);
+
+    profileBody.fixedExpenses = [];
+    await agent.put('/api/v1/profile').send(profileBody).expect(200);
+    expect((await agent.get(`/api/v1/expenses/upcoming?${query}`).expect(200)).body.data).toEqual([]);
+    expect((await agent.get('/api/v1/risk/liquidity?horizonDays=30').expect(200)).body.data.upcomingPlannedBills).toBe(0);
   });
 
   test('computes a weighted health score from available budgets, savings, stability, liquidity, and investment components', async () => {

@@ -50,16 +50,42 @@ describe('what-if emergency overrides', () => {
 
     expect(result.baseline).toMatchObject({
       actualCash: 2000,
+      reservedSavings: 0,
       upcomingEssentialExpenses: 100,
       upcomingPlannedBills: 150,
       availableToSpend: 1850,
       predictedMonthEndCash: 1900,
+      averageDailySpend: 100,
     });
     expect(result.projected).toMatchObject({
       actualCashEquivalent: 1750,
       availableToSpend: 1600,
       predictedMonthEndCash: 1650,
     });
+  });
+
+  test.each([
+    ['extra_expense', { amount: 250, durationMonths: 1 }, { actualCashEquivalent: 750, availableToSpend: 300, predictedMonthEndCash: 650 }],
+    ['income_reduction', { amount: 250, durationMonths: 1 }, { actualCashEquivalent: 750 }],
+    ['allowance_delay', { amount: 500, durationMonths: 1, delayDays: 90 }, { actualCashEquivalent: 1000, predictedMonthEndCash: 400 }],
+    ['savings_increase', { amount: 100, durationMonths: 3 }, { actualCashEquivalent: 1000, availableToSpend: 450, goalImpact: 300 }],
+  ])('returns consistent planning outputs for %s', async (scenario, assumptions, expected) => {
+    if (scenario === 'allowance_delay') {
+      forecastService.buildForecast.mockResolvedValue({
+        predictedMonthEndCash: 900,
+        expectedRemainingIncome: 500,
+      });
+    }
+    const result = await runWhatIf('user-id', {
+      scenario,
+      ...assumptions,
+      actualCash: 1000,
+      upcomingEssentialExpenses: 400,
+    });
+
+    expect(result.scenario).toMatchObject({ type: scenario, ...assumptions });
+    expect(result.projected).toMatchObject(expected);
+    expect(result.projected.estimatedRunwayDays).toBe(Number((result.projected.availableToSpend / 100).toFixed(1)));
   });
 
   test('accepts zero-valued overrides but rejects negative money', () => {

@@ -108,6 +108,8 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(result['method'], 'isolation_forest')
         self.assertTrue(result['model_eligible'])
         self.assertTrue(result['is_anomaly'])
+        self.assertTrue(result['evidence'])
+        self.assertTrue(all('description' in item for item in result['evidence']))
 
     def test_forecast_detector_uses_formula_when_history_is_too_short(self):
         result = predict_daily_discretionary([], date(2025, 3, 15), {

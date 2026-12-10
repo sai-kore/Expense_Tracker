@@ -5,7 +5,7 @@ const savingsEntrySchema = new mongoose.Schema({
   goalId: { type: mongoose.Schema.Types.ObjectId, ref: 'SavingsGoal', required: true, immutable: true },
   kind: { type: String, required: true, enum: ['allocation', 'release'] },
   amountPaise: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
-  source: { type: String, required: true, enum: ['round_up', 'low_spend_streak', 'manual', 'surplus_recommendation', 'release'] },
+  source: { type: String, required: true, enum: ['round_up', 'low_spend_streak', 'weekly_contribution', 'manual', 'surplus_recommendation', 'release'] },
   triggerTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction' },
   idempotencyKey: { type: String, trim: true, maxlength: 200 },
   note: { type: String, default: '', maxlength: 300 },

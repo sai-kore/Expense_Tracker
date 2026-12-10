@@ -7,7 +7,7 @@ const wrap = (fn, status = 200) => async (req, res, next) => {
 };
 
 module.exports = {
-  overview: wrap((req) => service.getOverview(req.user.id)),
+  overview: wrap((req) => service.getOverview(req.user.id, req.query.month)),
   listGoals: async (req, res, next) => {
     try {
       const result = await service.listGoals(req.user.id, req.query);

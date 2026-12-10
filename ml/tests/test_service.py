@@ -44,6 +44,10 @@ class ServiceTests(unittest.TestCase):
         service.MODEL_BUNDLE = self.previous_bundle
         service.FORECAST_BUNDLE = self.previous_forecast_bundle
 
+    def test_checked_in_artifacts_load_both_models(self):
+        self.assertIsNotNone(self.previous_bundle)
+        self.assertIsNotNone(self.previous_forecast_bundle)
+
     def test_batch_endpoint_returns_anomaly_predictions_without_user_metadata(self):
         history = [
             {'date': (date(2025, 1, 1) + timedelta(days=index)).isoformat(),
@@ -71,6 +75,17 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(response['method'], 'random_forest')
         self.assertTrue(response['model_eligible'])
         self.assertEqual(response['predicted_daily_discretionary_rupees'], 250.0)
+
+    def test_process_health_is_distinct_from_model_readiness(self):
+        service.MODEL_BUNDLE = None
+        service.FORECAST_BUNDLE = None
+        health = service.health()
+        self.assertEqual(health['status'], 'ok')
+        self.assertEqual(health['readiness'], 'not_ready')
+        with self.assertRaises(service.HTTPException) as error:
+            service.readiness()
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual(error.exception.detail['missing_models'], ['anomaly', 'forecast'])
 
 
 if __name__ == '__main__':

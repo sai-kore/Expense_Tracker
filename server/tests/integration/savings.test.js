@@ -4,6 +4,7 @@ const {
 } = require('./helpers');
 const Transaction = require('../../models/Transaction');
 const SavingsEntry = require('../../models/SavingsEntry');
+const SavingsRule = require('../../models/SavingsRule');
 
 beforeAll(connectTestDatabase);
 afterAll(closeTestDatabase);
@@ -39,7 +40,9 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await setCashProfile(agent);
     expect((await agent.get('/api/v1/savings/rules').expect(200)).body.data).toEqual({
       roundUpEnabled: false, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100,
+      weeklyContributionEnabled: false, weeklyContributionAmount: 100,
       automationGoalId: null, lowSpendReward: 20,
+      lastEvaluatedAt: null, lastEvaluatedDate: null, lastEvaluationStatus: null,
     });
     const goal = await createGoal(agent, 1000);
     const allocation = await agent.post('/api/v1/savings/allocations').send({
@@ -50,6 +53,8 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
 
     const overview = await agent.get('/api/v1/savings').expect(200);
     expect(overview.body.data).toMatchObject({ reservedSavings: 50, availableCash: 9950, goalsCount: 1, monthlyAllocated: 50, monthlyReleased: 0 });
+    const historicalOverview = await agent.get('/api/v1/savings?month=2000-01').expect(200);
+    expect(historicalOverview.body.data.monthlyAllocated).toBe(0);
     const summary = await agent.get(`/api/v1/analytics/summary?month=${currentMonth()}`).expect(200);
     expect(summary.body.data).toMatchObject({ actualCashBalance: 10000, availableCash: 9950 });
     const goals = await agent.get('/api/v1/savings/goals').expect(200);
@@ -151,6 +156,35 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await agent.patch(`/api/v1/savings/goals/${goal.id}`).send({ targetAmount: 10 }).expect(409);
   });
 
+  test('runs one weekly contribution per local week and retries after an affordability skip', async () => {
+    const { agent, userId } = await authenticatedAgent();
+    await setCashProfile(agent, 20);
+    const goal = await createGoal(agent, 500);
+    await agent.put('/api/v1/savings/rules').send({
+      roundUpEnabled: false, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3,
+      dailySavingsLimit: 100, weeklyContributionEnabled: true, weeklyContributionAmount: 25,
+    }).expect(200);
+    const runWeeklySavingsCheck = require('../../services/savings.service').runWeeklySavingsCheck;
+
+    const unaffordable = await runWeeklySavingsCheck(userId);
+    expect(unaffordable).toMatchObject({ status: 'skipped', reason: 'insufficient_available_cash' });
+    expect(await SavingsEntry.countDocuments({ userId, source: 'weekly_contribution' })).toBe(0);
+
+    await agent.post('/api/v1/transactions').send({
+      description: 'Allowance', amount: 10, type: 'income', category: 'allowance', date: localToday(),
+    }).expect(201);
+    const allocated = await runWeeklySavingsCheck(userId);
+    expect(allocated).toMatchObject({ status: 'allocated', amount: 25 });
+    const entry = await SavingsEntry.findOne({ userId, source: 'weekly_contribution' }).lean();
+    expect(entry).toMatchObject({
+      amountPaise: 2500,
+      idempotencyKey: `auto-weekly-contribution:${allocated.weekStart}`,
+    });
+    expect(String(entry.goalId)).toBe(goal.id);
+    expect(await runWeeklySavingsCheck(userId)).toMatchObject({ status: 'already_allocated', weekStart: allocated.weekStart });
+    expect(await SavingsEntry.countDocuments({ userId, idempotencyKey: entry.idempotencyKey })).toBe(1);
+  });
+
   test('requires configured low-spend streak and a qualifying measured streak before rewarding it', async () => {
     const { agent, userId } = await authenticatedAgent();
     await setCashProfile(agent);
@@ -170,9 +204,14 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     }).expect(409);
     const firstCheck = await agent.post('/api/v1/savings/streak-check').send({}).expect(200);
     expect(firstCheck.body.data).toMatchObject({ status: 'allocated', amount: 20 });
+    expect(firstCheck.body.data.evaluatedDate).toBe(localToday());
+    const evaluatedRule = await SavingsRule.findOne({ userId }).lean();
+    expect(evaluatedRule).toMatchObject({ lastEvaluatedDate: localToday(), lastEvaluationStatus: 'allocated' });
+    expect(evaluatedRule.lastEvaluatedAt).toBeInstanceOf(Date);
     const secondCheck = await agent.post('/api/v1/savings/streak-check').send({}).expect(200);
     expect(secondCheck.body.data.status).toBe('already_allocated');
     expect(await SavingsEntry.countDocuments({ userId, source: 'low_spend_streak' })).toBe(2);
+    expect(await SavingsEntry.countDocuments({ userId, idempotencyKey: `auto-low-spend:${localToday()}` })).toBe(1);
   });
 
   test('lists and reads only the authenticated user savings ledger', async () => {

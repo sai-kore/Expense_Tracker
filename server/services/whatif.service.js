@@ -103,7 +103,7 @@ async function runWhatIf(userId, body) {
   const liquidityWarning = projectedAvailablePaise === null
     ? null
     : projectedAvailablePaise < emergencyTargetPaise || (projectedRunwayDays !== null && projectedRunwayDays < 7);
-  const optionalExpenses = (profile?.fixedExpenses || []).filter((expense) => !expense.isEssential).map((expense) => ({
+  const optionalExpenses = (profile?.fixedExpenses || []).filter((expense) => expense.isActive !== false && !expense.isEssential).map((expense) => ({
     name: expense.name, category: expense.category, monthlyAmount: paiseToRupees(expense.amountPaise),
     suggestion: `Review whether the ${expense.name} expense can be reduced or paused.`,
   }));
@@ -124,10 +124,12 @@ async function runWhatIf(userId, body) {
   return {
     baseline: {
       actualCash: baselineActualPaise === null ? null : paiseToRupees(baselineActualPaise),
+      reservedSavings: paiseToRupees(reservedSavingsPaise),
       predictedMonthEndCash: baselineForecastPaise === null ? null : paiseToRupees(baselineForecastPaise),
       availableToSpend: baselineAvailablePaise === null ? null : paiseToRupees(baselineAvailablePaise),
       upcomingPlannedBills: paiseToRupees(baselinePlannedPaise),
       upcomingEssentialExpenses: paiseToRupees(essentialPaise),
+      averageDailySpend: liquidity.averageDailySpend,
     },
     scenario: {
       type: body.scenario,

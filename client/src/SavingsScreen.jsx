@@ -1,0 +1,283 @@
+import React, { useEffect, useState } from 'react';
+import { Activity, ArrowRight, Coins, Lightbulb, PiggyBank, Plus, Settings, Target, TrendingUp, X } from 'lucide-react';
+import { Line, LineChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { api } from './services/api.js';
+
+const cash = value => value == null
+  ? '—'
+  : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value) || 0);
+
+function Box({ children, className = '', id }) {
+  return <section id={id} className={`app-card screen-box ${className}`}>{children}</section>;
+}
+
+function Progress({ value }) {
+  const width = Math.min(100, Math.max(0, value));
+  return <div className="screen-progress"><i style={{ width: `${width}%` }} /></div>;
+}
+
+function editableRules(rule) {
+  const {
+    roundUpEnabled, roundUpTo, lowSpendStreakEnabled, streakDays, dailySavingsLimit,
+    weeklyContributionEnabled, weeklyContributionAmount, automationGoalId, lowSpendReward,
+  } = rule;
+  return {
+    roundUpEnabled, roundUpTo, lowSpendStreakEnabled, streakDays, dailySavingsLimit,
+    weeklyContributionEnabled, weeklyContributionAmount, automationGoalId, lowSpendReward,
+  };
+}
+
+function Stat({ icon, label, value, note }) {
+  return (
+    <Box className="screen-stat">
+      <span className="screen-stat-icon">{icon}</span>
+      <div><small>{label}</small><strong>{value}</strong>{note && <span>{note}</span>}</div>
+    </Box>
+  );
+}
+
+function SavingsInsight({ icon, title, description }) {
+  return (
+    <div className="screen-row">
+      <span className="screen-row-icon">{icon}</span>
+      <span className="screen-row-copy"><b>{title}</b><small>{description}</small></span>
+      <span aria-hidden="true">›</span>
+    </div>
+  );
+}
+
+export default function SavingsScreen() {
+  const demoWorkspace = Boolean(window.sessionStorage.getItem('smartfin_demo_user'));
+  const [overview, setOverview] = useState(null);
+  const [goals, setGoals] = useState([]);
+  const [profile, setProfile] = useState(null);
+  const [rules, setRules] = useState(null);
+  const [dailyLimit, setDailyLimit] = useState('');
+  const [weeklyContributionAmount, setWeeklyContributionAmount] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState(false);
+  const [allocating, setAllocating] = useState(null);
+  const [allocationAmount, setAllocationAmount] = useState('');
+  const [purchaseValue, setPurchaseValue] = useState('248');
+  const [form, setForm] = useState({ name: '', targetAmount: '', deadline: '' });
+  const [overviewLoaded, setOverviewLoaded] = useState(false);
+  const [goalsLoaded, setGoalsLoaded] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setLoadError('');
+    const results = await Promise.allSettled([api.savings(), api.goals(), api.rules(), api.profile()]);
+    const [overviewResult, goalsResult, rulesResult, profileResult] = results;
+    setOverviewLoaded(overviewResult.status === 'fulfilled');
+    setGoalsLoaded(goalsResult.status === 'fulfilled');
+    setOverview(overviewResult.status === 'fulfilled' ? overviewResult.value : null);
+    setGoals(goalsResult.status === 'fulfilled'
+      ? goalsResult.value?.items || goalsResult.value?.goals || goalsResult.value || []
+      : []);
+    if (rulesResult.status === 'fulfilled') {
+      const loadedRules = {
+        weeklyContributionEnabled: false,
+        weeklyContributionAmount: 100,
+        ...rulesResult.value,
+      };
+      setRules(loadedRules);
+      setDailyLimit(String(loadedRules.dailySavingsLimit ?? ''));
+      setWeeklyContributionAmount(String(loadedRules.weeklyContributionAmount ?? ''));
+    } else {
+      setRules(null);
+      setDailyLimit('');
+      setWeeklyContributionAmount('');
+    }
+    setProfile(profileResult.status === 'fulfilled' ? profileResult.value : null);
+    const failed = results.filter(result => result.status === 'rejected').length;
+    if (failed) {
+      setLoadError(failed === results.length
+        ? 'Savings data could not be loaded. Please try again.'
+        : `${failed} savings service${failed === 1 ? '' : 's'} could not be loaded. Some values may be unavailable.`);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { load(); }, []);
+
+  const list = goals.length ? goals : demoWorkspace ? [
+    { name: 'New Laptop', targetAmount: 18000, savedAmount: 1800 },
+    { name: 'Trip to Goa', targetAmount: 12000, savedAmount: 1000 },
+    { name: 'Course Certification', targetAmount: 5000, savedAmount: 400 },
+  ] : [];
+  const targetTotal = list.reduce((total, goal) => total + Math.max(0, Number(goal.targetAmount) || 0), 0);
+  const savedTotal = list.reduce((total, goal) => total + Math.max(0, Number(goal.savedAmount) || 0), 0);
+  const goalProgress = targetTotal > 0 ? Math.min(100, Math.round(savedTotal / targetTotal * 100)) : null;
+  const overfundedAmount = Math.max(0, savedTotal - targetTotal);
+  const roundStep = Math.max(1, Number(rules?.roundUpTo ?? 10));
+  const roundValue = Math.max(0, Number(purchaseValue) || 0);
+  const roundedPurchase = Math.ceil(roundValue / roundStep) * roundStep;
+  const roundSaving = roundedPurchase - roundValue;
+  const monthlyRoundEstimate = roundSaving * 90;
+
+  let insightTitle = 'Create your first goal';
+  let insightDescription = 'Add a savings goal to start tracking contributions.';
+  if (list.length && goalProgress === 0) {
+    insightTitle = 'No contributions yet';
+    insightDescription = 'Record an allocation to see goal progress here.';
+  } else if (overfundedAmount > 0) {
+    insightTitle = 'Goals are overfunded';
+    insightDescription = `${cash(overfundedAmount)} is above the combined goal targets.`;
+  } else if (goalProgress === 100) {
+    insightTitle = 'Combined goal target met';
+    insightDescription = 'Your recorded savings meet the combined targets.';
+  } else if (goalProgress != null) {
+    insightTitle = 'Goals are in progress';
+    insightDescription = `${goalProgress}% of combined goal targets funded.`;
+  }
+
+  async function create(event) {
+    event.preventDefault();
+    setError('');
+    try {
+      await api.addGoal({ ...form, targetAmount: Number(form.targetAmount) });
+      setForm({ name: '', targetAmount: '', deadline: '' });
+      setModal(false);
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
+  async function toggle(key) {
+    if (!rules) return;
+    const previous = rules;
+    const updated = { ...rules, [key]: !rules[key] };
+    setRules(updated);
+    try {
+      await api.setRules(editableRules(updated));
+      setError('Savings preference updated.');
+    } catch (failure) {
+      setRules(previous);
+      setError(failure.message);
+    }
+  }
+
+  async function saveDailyLimit() {
+    if (!rules) return;
+    const value = Number(dailyLimit);
+    if (!Number.isFinite(value) || value < 0) {
+      setError('Daily savings limit must be zero or more.');
+      return;
+    }
+    const previous = rules;
+    const updated = { ...rules, dailySavingsLimit: value };
+    setRules(updated);
+    try {
+      await api.setRules(editableRules(updated));
+      setError('Daily savings limit saved.');
+    } catch (failure) {
+      setRules(previous);
+      setError(failure.message);
+    }
+  }
+
+  async function saveWeeklyContributionAmount() {
+    if (!rules) return;
+    const value = Number(weeklyContributionAmount);
+    if (!Number.isFinite(value) || value <= 0) {
+      setError('Weekly contribution amount must be greater than zero.');
+      return;
+    }
+    const previous = rules;
+    const updated = { ...rules, weeklyContributionAmount: value };
+    setRules(updated);
+    try {
+      await api.setRules(editableRules(updated));
+      setError('Weekly contribution amount saved.');
+    } catch (failure) {
+      setRules(previous);
+      setError(failure.message);
+    }
+  }
+
+  async function allocate(event) {
+    event.preventDefault();
+    if (!allocating) return;
+    setError('');
+    try {
+      await api.allocate({ goalId: allocating.id, amount: Number(allocationAmount), source: 'manual' });
+      setAllocating(null);
+      setAllocationAmount('');
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
+  const monthlyAllocated = overview?.monthlyAllocated;
+  const contributionTarget = profile?.savingsTarget == null ? null : Number(profile.savingsTarget);
+  const monthlyContribution = monthlyAllocated == null ? null : Number(monthlyAllocated);
+  const contributionProgress = monthlyContribution != null && contributionTarget > 0
+    ? Math.min(100, Math.round(monthlyContribution / contributionTarget * 100))
+    : null;
+
+  return <>
+    <div className="page-title screen-title">
+      <div><h1>Savings Management</h1><p>Build better saving habits and reach your goals at your own pace.</p></div>
+      <div className="title-actions">
+        <button className="btn btn-outline" onClick={() => document.getElementById('savings-rules')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><Settings size={16}/> Savings Rules</button>
+        <button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={17}/> Add Goal</button>
+      </div>
+    </div>
+    {loading && <div className="loading-strip"><span className="spinner"/> Loading savings data…</div>}
+    {loadError && <div className="alert-box" role="alert">{loadError}<button type="button" className="text-link" onClick={load} disabled={loading}>Retry</button></div>}
+    {error && <div className="data-note" role="status">{error}</div>}
+    <div className="screen-stats four">
+      <Stat icon={<PiggyBank/>} label="Total Savings" value={cash(overview?.reservedSavings ?? overview?.totalSaved ?? (demoWorkspace ? 3200 : null))}/>
+      <Stat icon={<Target/>} label="Monthly Savings" value={cash(overview?.monthlyAllocated ?? (demoWorkspace ? 1800 : null))}/>
+      <Stat icon={<TrendingUp/>} label="Savings Rate" value={demoWorkspace ? '16%' : '—'} note={demoWorkspace ? 'of monthly income' : 'Rate unavailable'}/>
+      <Stat icon={<Activity/>} label="Goal Progress" value={goalProgress == null ? '—' : `${goalProgress}%`} note={overfundedAmount ? `${cash(overfundedAmount)} overfunded` : 'Across all goals'}/>
+    </div>
+    <div className="screen-grid savings-main">
+      <Box>
+        <div className="box-head"><h3>Savings Goals</h3><button className="text-link" onClick={() => setModal(true)}>Add goal +</button></div>
+        {loading && !goalsLoaded ? <div className="screen-empty compact">Loading goals…</div>
+          : loadError && !goalsLoaded ? <div className="screen-empty compact">Goals are unavailable until the service responds.</div>
+            : list.length ? list.map((goal, index) => {
+              const target = Math.max(0, Number(goal.targetAmount) || 0);
+              const saved = Math.max(0, Number(goal.savedAmount) || 0);
+              const percent = target > 0 ? Math.min(100, Math.max(0, saved / target * 100)) : 0;
+              return <div className="goal-row" key={goal.id || goal._id || index}>
+                <span className="screen-row-icon"><Target/></span>
+                <div className="goal-row-body"><b>{goal.name}</b><small>{cash(target)}</small><Progress value={percent}/><small>{cash(saved)} saved · {Math.round(percent)}%{saved > target ? ` · ${cash(saved - target)} overfunded` : ''}</small></div>
+                <button type="button" className="btn btn-outline btn-sm goal-allocate" onClick={() => { setAllocating(goal); setAllocationAmount(''); setError(''); }}>Add savings</button>
+              </div>;
+            }) : <div className="screen-empty compact">No savings goals yet. Create one to start tracking progress.</div>}
+      </Box>
+      <Box id="savings-rules">
+        <h3>Automated Micro-Savings</h3>
+        {[['roundUpEnabled', 'Round-Up Savings', 'Save spare change from each spend'], ['lowSpendStreakEnabled', 'Low-Spending Streak', 'Celebrate careful spending'], ['weeklyContributionEnabled', 'Weekly Contribution', 'Automatically earmark a fixed amount once each week']].map(([key, label, description]) =>
+          <div className="rule-row" key={key}><div><b>{label}</b><small>{description}</small></div><button className={`toggle ${rules?.[key] ? 'on' : ''}`} onClick={() => toggle(key)} disabled={!rules} aria-label={`Toggle ${label}`}><i/></button></div>)}
+        <div className="daily-limit-rule"><label htmlFor="daily-saving-limit">Daily savings limit<input id="daily-saving-limit" type="number" min="0" step="1" value={dailyLimit} onChange={event => setDailyLimit(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveDailyLimit}>Save limit</button></div>
+        <div className="daily-limit-rule"><label htmlFor="weekly-contribution-amount">Weekly contribution amount<input id="weekly-contribution-amount" type="number" min="0.01" step="0.01" value={weeklyContributionAmount} onChange={event => setWeeklyContributionAmount(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveWeeklyContributionAmount}>Save amount</button></div>
+        <p className="data-note">Enabled weekly contributions are attempted once per local Monday–Sunday week and checked against available cash, goal balance, and the daily automation limit. Savings rules only earmark money; they do not transfer funds.</p>
+      </Box>
+      <Box>
+        <h3>Round-Up Simulation</h3>
+        <div className="roundup-demo"><label>Purchase amount<input aria-label="Purchase amount for round-up simulation" type="number" min="0" step="1" value={purchaseValue} onChange={event => setPurchaseValue(event.target.value)}/></label><ArrowRight/><b>{cash(roundedPurchase)}</b></div>
+        <div className="roundup-save"><Coins/> {cash(roundSaving)} could be earmarked in this simulation</div>
+        <p>Illustration assumes 90 similar transactions{rules ? ` using your ₹${roundStep} round-up rule` : ' with a ₹10 round-up step'}.</p>
+        <strong className="roundup-estimate">{cash(monthlyRoundEstimate)}</strong>
+      </Box>
+    </div>
+    <div className="screen-grid savings-lower">
+      <Box><h3>Savings Trend</h3>{demoWorkspace
+        ? <div className="screen-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={[{ name: 'Jul', v: 1100 }, { name: 'Aug', v: 1500 }, { name: 'Sep', v: 1900 }, { name: 'Oct', v: 2300 }, { name: 'Nov', v: 2700 }, { name: 'Dec', v: 3200 }]}><CartesianGrid stroke="#eee9fa" vertical={false}/><XAxis dataKey="name"/><YAxis/><Tooltip formatter={value => cash(value)}/><Line dataKey="v" stroke="#4935c6" strokeWidth={3}/></LineChart></ResponsiveContainer></div>
+        : loading && !overviewLoaded ? <div className="screen-empty compact">Loading savings history…</div>
+          : loadError && !overviewLoaded ? <div className="screen-empty compact">Savings history is unavailable.</div>
+            : <div className="screen-empty compact">Savings history isn’t available yet.</div>}</Box>
+      <Box className="streak-card"><Activity/><h3>Low-Spending Streak</h3><strong>{demoWorkspace ? '7 Days' : '—'}</strong><p>{demoWorkspace ? 'Synthetic sample streak. Keep building steady habits.' : 'A spending streak is not available from your current account data.'}</p></Box>
+      <Box><h3>Savings Insights</h3><SavingsInsight icon={goalProgress === 100 ? <Target/> : <TrendingUp/>} title={insightTitle} description={insightDescription}/>{contributionProgress != null && <SavingsInsight icon={<Lightbulb/>} title={contributionProgress >= 100 ? 'Monthly savings target met' : contributionProgress > 0 ? 'Monthly contribution in progress' : 'No monthly contribution yet'} description={`${cash(monthlyContribution)} allocated toward ${cash(contributionTarget)} this month.`}/>}</Box>
+    </div>
+    {modal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setModal(false)}><section className="modal screen-modal" role="dialog" aria-modal="true" aria-labelledby="create-goal-title"><div className="modal-head"><h3 id="create-goal-title">Add Savings Goal</h3><button className="icon-btn" onClick={() => setModal(false)} aria-label="Close"><X/></button></div><form className="modal-form" onSubmit={create}><label>Goal name<input required minLength="2" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })}/></label><label>Target amount<input type="number" min="1" step="0.01" required value={form.targetAmount} onChange={event => setForm({ ...form, targetAmount: event.target.value })}/></label><label>Target date<input type="date" value={form.deadline} onChange={event => setForm({ ...form, deadline: event.target.value })}/></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-outline" onClick={() => setModal(false)}>Cancel</button><button className="btn btn-primary">Create Goal</button></div></form></section></div>}
+    {allocating && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setAllocating(null)}><section className="modal screen-modal" role="dialog" aria-modal="true" aria-labelledby="allocate-title"><div className="modal-head"><h3 id="allocate-title">Add savings to {allocating.name}</h3><button className="icon-btn" onClick={() => setAllocating(null)} aria-label="Close"><X/></button></div><form className="modal-form" onSubmit={allocate}><label>Amount to earmark<input autoFocus type="number" min="0.01" step="0.01" required value={allocationAmount} onChange={event => setAllocationAmount(event.target.value)} placeholder="e.g. 250"/></label><p className="data-note">This updates your virtual savings ledger only. It does not move money from a bank account.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-outline" onClick={() => setAllocating(null)}>Cancel</button><button className="btn btn-primary">Add allocation</button></div></form></section></div>}
+  </>;
+}

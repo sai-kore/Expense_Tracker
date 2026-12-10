@@ -17,6 +17,23 @@ function monthFromSerial(serial) {
   return `${Math.floor(serial / 12)}-${String((serial % 12) + 1).padStart(2, '0')}`;
 }
 
+function recurrenceInterval(expense) {
+  return expense.recurrence === 'quarterly' ? 3 : expense.recurrence === 'yearly' ? 12 : 1;
+}
+
+function isDueInMonth(expense, month) {
+  const monthNumber = Number(month.slice(5, 7));
+  if (expense.recurrence === 'yearly') return monthNumber === expense.dueMonth;
+  if (expense.recurrence === 'quarterly') return (monthNumber - expense.dueMonth + 12) % 3 === 0;
+  return true;
+}
+
+function occurrenceAmountPaise(expense) {
+  const amount = expense.amountPaise * recurrenceInterval(expense);
+  if (!Number.isSafeInteger(amount)) throw new HttpError(422, 'VALIDATION_ERROR', 'Recurring expense total exceeds the supported range');
+  return amount;
+}
+
 function billDueDate(expense, month) {
   const [year, number] = month.split('-').map(Number);
   const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
@@ -24,27 +41,32 @@ function billDueDate(expense, month) {
 }
 
 async function ensureBillOccurrences(userId, profile, from, to) {
-  if (!profile || !profile.fixedExpenses?.length || from > to) return;
+  const activeExpenses = profile?.fixedExpenses?.filter((expense) => expense.isActive !== false) || [];
+  if (!activeExpenses.length || from > to) return;
   const first = monthSerial(from.slice(0, 7));
   const last = monthSerial(to.slice(0, 7));
   const existing = await BillOccurrence.find({
     userId,
-    fixedExpenseId: { $in: profile.fixedExpenses.map((expense) => expense._id) },
+    fixedExpenseId: { $in: activeExpenses.map((expense) => expense._id) },
     month: { $gte: monthFromSerial(first), $lte: monthFromSerial(last) },
   }).lean();
   const byKey = new Map(existing.map((item) => [`${item.fixedExpenseId}:${item.month}`, item]));
   const writes = [];
   for (let serial = first; serial <= last; serial += 1) {
     const month = monthFromSerial(serial);
-    for (const expense of profile.fixedExpenses) {
+    for (const expense of activeExpenses) {
       const key = `${expense._id}:${month}`;
       const found = byKey.get(key);
+      if (!isDueInMonth(expense, month)) {
+        if (found?.status === 'planned') writes.push(BillOccurrence.deleteOne({ _id: found._id, status: 'planned' }));
+        continue;
+      }
       if (found?.status === 'paid') continue;
       const fields = {
         dueDate: billDueDate(expense, month),
         name: expense.name,
         category: expense.category,
-        amountPaise: expense.amountPaise,
+        amountPaise: occurrenceAmountPaise(expense),
         isEssential: expense.isEssential,
       };
       if (found) {
@@ -88,15 +110,16 @@ function occurrences(profile, from, to, essentialOnly) {
     const monthIndex = serial % 12;
     const month = String(monthIndex + 1).padStart(2, '0');
     const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
-    for (const expense of profile.fixedExpenses) {
+    for (const expense of profile.fixedExpenses.filter((item) => item.isActive !== false)) {
       if (essentialOnly && !expense.isEssential) continue;
+      if (!isDueInMonth(expense, monthFromSerial(serial))) continue;
       const day = Math.min(expense.dueDay, lastDay);
       const dueDate = `${year}-${month}-${String(day).padStart(2, '0')}`;
       if (dueDate < from || dueDate > to) continue;
       results.push({
         sourcePlanId: String(expense._id), name: expense.name, category: expense.category,
-        amount: paiseToRupees(expense.amountPaise), dueDate, isEssential: expense.isEssential, status: 'planned',
-        _amountPaise: expense.amountPaise,
+        amount: paiseToRupees(occurrenceAmountPaise(expense)), dueDate, isEssential: expense.isEssential, status: 'planned',
+        _amountPaise: occurrenceAmountPaise(expense),
       });
     }
   }
@@ -111,11 +134,14 @@ async function listUpcoming(userId, query = {}) {
   const to = query.to || addDays(from, 30);
   if (daysBetweenInclusive(from, to) > 90) throw new HttpError(422, 'VALIDATION_ERROR', 'Upcoming expense range cannot exceed 90 days');
   const { page, limit, skip } = parsePagination(query);
-  if (!profile) return { items: [], pagination: paginationMeta(page, limit, 0), from, to };
+  if (!profile || !profile.fixedExpenses?.some((expense) => expense.isActive !== false)) return { items: [], pagination: paginationMeta(page, limit, 0), from, to };
   const monthStart = today.slice(0, 7) + '-01';
   const visibleFrom = from <= today && today <= to && from > monthStart ? monthStart : from;
   await ensureBillOccurrences(userId, profile, visibleFrom, to);
-  const filter = { userId, dueDate: { $gte: visibleFrom, $lte: to } };
+  const filter = {
+    userId, dueDate: { $gte: visibleFrom, $lte: to },
+    fixedExpenseId: { $in: profile.fixedExpenses.filter((expense) => expense.isActive !== false).map((expense) => expense._id) },
+  };
   if (query.essentialOnly === true) filter.isEssential = true;
   const all = await BillOccurrence.find(filter).sort({ dueDate: 1, name: 1, _id: 1 }).lean();
   const items = all.slice(skip, skip + limit).map((item) => ({
@@ -134,13 +160,14 @@ async function listUpcoming(userId, query = {}) {
 }
 
 async function sumUpcomingEssential(profile, from, to, essentialOnly = true) {
-  if (!profile) return 0;
+  if (!profile || !profile.fixedExpenses?.some((expense) => expense.isActive !== false)) return 0;
   if (from > to) return 0;
   if (profile.userId) {
     const monthStart = `${from.slice(0, 7)}-01`;
     await ensureBillOccurrences(profile.userId, profile, monthStart, to);
     const outstanding = await BillOccurrence.find({
       userId: profile.userId,
+      fixedExpenseId: { $in: profile.fixedExpenses.filter((expense) => expense.isActive !== false).map((expense) => expense._id) },
       dueDate: { $gte: monthStart, $lte: to },
       ...(essentialOnly ? { isEssential: true } : {}),
       status: 'planned',
@@ -205,4 +232,4 @@ async function updateBillOccurrence(userId, id, body) {
   };
 }
 
-module.exports = { listUpcoming, sumUpcomingEssential, sumUpcomingPlanned, updateBillOccurrence, ensureBillOccurrences, localDateString, addDays, daysBetweenInclusive, occurrences };
+module.exports = { listUpcoming, sumUpcomingEssential, sumUpcomingPlanned, updateBillOccurrence, ensureBillOccurrences, localDateString, addDays, daysBetweenInclusive, occurrences, recurrenceInterval, isDueInMonth };

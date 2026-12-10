@@ -1,20 +1,15 @@
-/client/
-
-# Environment files
 .env
 .env.*
 !.env.example
 
-# Python
+**/node_modules/
+client/dist/
+server/cookies.txt
+
 .venv/
 venv/
 __pycache__/
 *.py[cod]
 
-# Node.js
-node_modules/
+ml/data/generated/
 coverage/
-
-# Logs and OS files
-*.log
-.DS_Store

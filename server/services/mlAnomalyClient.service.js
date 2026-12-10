@@ -101,7 +101,8 @@ async function predictDailySpend(history, asOf, timezone) {
     });
     if (!response.ok) return { status: 'unavailable', prediction: null };
     const prediction = await response.json();
-    if (!Number.isFinite(prediction.predicted_daily_discretionary_rupees)) {
+    if (!Number.isFinite(prediction.predicted_daily_discretionary_rupees)
+      || prediction.predicted_daily_discretionary_rupees < 0) {
       return { status: 'unavailable', prediction: null };
     }
     return { status: 'available', prediction };

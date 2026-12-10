@@ -27,6 +27,10 @@ async function setLowCashProfile(agent) {
     monthlyAllowance: 10000, monthlyStipend: 0, monthlyOtherIncome: 0,
     openingBalance: 100, openingBalanceAsOf: today, savingsTarget: 1000,
     timezone: 'Asia/Kolkata', riskTolerance: 'low',
+    riskAssessment: {
+      incomeRegularity: 'irregular', monthlyEssentialExpenses: 1500,
+      existingSavings: 100, investmentHorizonMonths: 3, lossComfort: 'low',
+    },
     fixedExpenses: [{ name: 'Hostel', amount: 150, category: 'housing', dueDay: day, isEssential: true }],
   }).expect(200);
 }
@@ -89,11 +93,46 @@ describe('investment catalog and educational simulation API', () => {
   test('compares all nine option/scenario projections with conservative values and guardrails', async () => {
     const { agent } = await authenticatedAgent({ profile: false });
     const response = await agent.post('/api/v1/investment-simulations/compare')
-      .send({ monthlyAmount: 500, durationMonths: 12, contributionTiming: 'end' }).expect(200);
+      .send({ monthlyAmount: 500, durationMonths: 12, optionId: 'digital_gold', scenario: 'optimistic', contributionTiming: 'end' }).expect(200);
     expect(response.body.data.projections).toHaveLength(9);
     expect(response.body.data.projections.every((projection) => projection.worstCaseValue <= projection.estimatedValue || projection.scenario === 'conservative')).toBe(true);
     expect(response.body.data.projections.every((projection) => projection.optionLabel.endsWith('SIP'))).toBe(true);
+    expect(response.body.data.selectedProjection).toMatchObject({
+      optionId: 'digital_gold', scenario: 'optimistic', annualReturnAssumption: 15, riskLevel: 'high',
+    });
     expect(response.body.data.recommendation).toBe('defer');
+  });
+
+  test('uses the calculated student profile in simulator suitability and liquidity reserves', async () => {
+    const { agent } = await authenticatedAgent({ profile: false });
+    await agent.put('/api/v1/profile').send({
+      monthlyAllowance: 10000, monthlyStipend: 0, monthlyOtherIncome: 0,
+      openingBalance: 50000, openingBalanceAsOf: localToday(), savingsTarget: 0,
+      timezone: 'Asia/Kolkata', riskTolerance: 'high',
+      riskAssessment: {
+        incomeRegularity: 'irregular', monthlyEssentialExpenses: 6000,
+        existingSavings: 18000, investmentHorizonMonths: 36, lossComfort: 'high',
+      },
+      fixedExpenses: [],
+    }).expect(200);
+
+    const profile = await agent.get('/api/v1/profile').expect(200);
+    expect(profile.body.data.riskProfile).toMatchObject({ status: 'assessed', score: 65, level: 'balanced' });
+    const liquidity = await agent.get('/api/v1/risk/liquidity').expect(200);
+    expect(liquidity.body.data).toMatchObject({ riskReserveMonths: 2, requiredLiquidityReserve: 12000 });
+
+    const comparison = await agent.post('/api/v1/investment-simulations/compare')
+      .send({ monthlyAmount: 500, durationMonths: 12, optionId: 'index_fund', scenario: 'moderate' }).expect(200);
+    expect(comparison.body.data.riskAssessment).toMatchObject({ level: 'balanced', score: 65 });
+    expect(comparison.body.data.selectedProjection.riskProfileFit).toBe('above_assessed_profile');
+    expect(comparison.body.data.projections.find((item) => item.optionId === 'liquid_fund').riskProfileFit).toBe('within_profile');
+    expect(comparison.body.data.decisionSupport).toMatchObject({
+      verdict: expect.any(String),
+      recommendedOption: expect.objectContaining({ optionId: 'liquid_fund' }),
+    });
+    expect(comparison.body.data.decisionSupport.factors).toHaveLength(6);
+    const holdings = await agent.get('/api/v1/investment-holdings').expect(200);
+    expect(holdings.body.meta.exposure.riskTolerance).toBe('moderate');
   });
 
   test('rejects unsupported options, client return overrides, invalid terms, and malformed list filters', async () => {
@@ -103,6 +142,8 @@ describe('investment catalog and educational simulation API', () => {
     await simulate(agent, { durationMonths: 0 }).expect(422);
     await simulate(agent, { durationMonths: 600.5 }).expect(422);
     await simulate(agent, { monthlyAmount: 0 }).expect(422);
+    await agent.post('/api/v1/investment-simulations/compare')
+      .send({ monthlyAmount: 500, durationMonths: 12, optionId: 'index_fund' }).expect(422);
     await agent.get('/api/v1/investment-simulations?from=2026-12-10&to=2026-12-01').expect(422);
     await agent.get('/api/v1/investment-simulations?optionId=crypto').expect(422);
   });

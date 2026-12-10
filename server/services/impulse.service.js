@@ -14,8 +14,7 @@ function purchaseTimeTriggers(transaction, timezone) {
   const local = localParts(new Date(transaction.date), timezone);
   const triggers = [];
   if (['Sat', 'Sun'].includes(local.weekday)) triggers.push('weekend_purchase');
-  const isExactMidnight = Number(local.hour) === 0 && Number(local.minute) === 0 && Number(local.second) === 0;
-  if (!isExactMidnight && (Number(local.hour) >= 22 || Number(local.hour) < 5)) triggers.push('late_night_entry');
+  if (transaction.hasPurchaseTime && (Number(local.hour) >= 22 || Number(local.hour) < 5)) triggers.push('late_night_entry');
   return triggers;
 }
 function weekKey(day) {

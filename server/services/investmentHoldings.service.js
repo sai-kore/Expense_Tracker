@@ -4,6 +4,7 @@ const Profile = require('../models/Profile');
 const { rupeesToPaise, paiseToRupees } = require('../utils/money');
 const { parsePagination, paginationMeta } = require('../utils/pagination');
 const { HttpError } = require('../utils/errors');
+const { calculateRiskAssessment } = require('./risk.service');
 
 const VOLATILE_ASSETS = new Set(['equity', 'gold']);
 const EXPOSURE_LIMIT_BY_RISK = Object.freeze({ low: 0.3, moderate: 0.5, high: 0.7 });
@@ -40,8 +41,11 @@ function summarizeExposure(items, riskTolerance = 'moderate', proposedPaise = 0,
 }
 
 async function getRiskTolerance(userId) {
-  const profile = await Profile.findOne({ userId }).select('riskTolerance').lean();
-  return profile?.riskTolerance || 'moderate';
+  const profile = await Profile.findOne({ userId }).lean();
+  const assessment = calculateRiskAssessment(profile);
+  if (assessment.level === 'conservative') return 'low';
+  if (assessment.level === 'growth_oriented') return 'high';
+  return 'moderate';
 }
 
 async function listHoldings(userId, query = {}) {

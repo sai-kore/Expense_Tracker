@@ -11,8 +11,14 @@ const createBody = z.object({
 const compareBody = z.object({
   monthlyAmount: positiveMoneySchema,
   durationMonths: z.number().int().min(1).max(600),
+  optionId: z.enum(['index_fund', 'liquid_fund', 'digital_gold']).optional(),
+  scenario: z.enum(['conservative', 'moderate', 'optimistic']).optional(),
   contributionTiming: z.enum(['beginning', 'end']).default('end'),
-}).strict();
+}).strict().superRefine((value, ctx) => {
+  if (Boolean(value.optionId) !== Boolean(value.scenario)) {
+    ctx.addIssue({ code: 'custom', message: 'optionId and scenario must be provided together' });
+  }
+});
 const holdingCreateBody = z.object({
   label: z.string().trim().min(1).max(80),
   assetType: z.enum(['equity', 'debt', 'gold', 'other']),

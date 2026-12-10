@@ -13,7 +13,7 @@ ExpenseTracker (also presented as SmartFin) is a student-focused personal financ
 | Validation | Zod request validators; Mongoose schema validation |
 | Authentication | Signed JWT in an HttpOnly cookie; server-side `authVersion` revocation |
 | Currency | INR; API values in rupees, stored calculations in integer paise |
-| API size | 53 operations, plus `GET /healthz` for service health |
+| API size | 56 operations, plus `GET /healthz` for service health |
 | Frontend | React/Vite app in the project-level `client/` directory |
 | ML | Optional loopback FastAPI/scikit-learn service for synthetic-trained anomaly and forecast models, with rules/formula fallback |
 | Latest automated verification | 14 Jest suites / 62 tests, 13 Python tests, and the Vite production build passed |
@@ -141,27 +141,28 @@ These rules keep planned values, actual cash, and simulations separate:
 | Budgets | User/category/month limits with computed actual spend and remaining budget |
 | Dashboard analytics | Monthly totals, category breakdown, trends, self-reported planned/impulse summaries, financial health score |
 | Cash planning | Daily safe-to-spend, monthly bill status, upcoming essentials, formula forecast and optional current-month Random Forest discretionary-spend forecast with unpaid bills handled separately |
-| Anomaly signals | Explainable JavaScript fallback plus optional Isolation Forest signal; trained/evaluated on synthetic data and advisory only |
-| Savings | Goals, ledger, bounded release, virtual manual allocations, client-triggered round-up and low-spend allocations, daily limit |
-| Investment education | Server-defined index-fund/liquid-fund/digital-gold assumptions, contribution simulations, manually entered holdings, and a simple exposure threshold |
-| Risk and health | Liquidity/runway guardrail and a weighted heuristic financial-health score |
+| Anomaly signals | Explainable JavaScript fallback plus optional Isolation Forest signal; synthetic evaluation only, advisory review prompts with per-flag evidence and user feedback |
+| Savings | Goals, ledger, bounded release, virtual manual allocations, round-up, weekly contribution and daily low-spend rules, daily limit, scheduled idempotent checks |
+| Investment education | Server-defined index-fund/liquid-fund/digital-gold assumptions, contribution simulations, manually entered holdings, and an assessed-profile exposure threshold |
+| Risk and health | Student risk-profile assessment, profile-aware liquidity/runway guardrails, and a weighted heuristic financial-health score |
 | Alerts | Derived budget, unusual-spend, cash-shortage, upcoming-expense and liquidity alerts |
 | What-if | Non-mutating extra-expense, income-reduction, allowance-delay and savings-increase scenarios |
 
 ### How the calculated features work
 
-- **Forecast:** an optional current-month Random Forest predicts discretionary daily spend only after its history gate passes. It was evaluated on synthetic user-held-out data. Otherwise a trailing-history formula is used; upcoming unpaid essential bill occurrences are included separately. Planned income is returned separately as expected income; actual cash is unchanged.
-- **Anomaly signal:** explainable category rules remain the fallback. When enabled and history passes the minimum gate, a loopback Isolation Forest can add an experimental unusual-spend signal. It uses synthetic training data and does not infer impulse intent or fraud. User intent labels are self-reported.
-- **Savings rules:** round-ups and low-spend rewards are virtual ledger entries with transaction idempotency, cash/goal/daily-limit safeguards. The daily streak check runs on client activity; there is no background scheduler or bank transfer.
+- **Forecast:** an optional current-month Random Forest predicts discretionary daily spend only after its history gate passes. It does not predict account balance; month-end cash is a separately calculated projection. The response identifies the Random Forest or formula method and ML service status. Unpaid planned bill occurrences are included separately.
+- **Anomaly signal:** explainable category rules remain the fallback. When enabled and history passes the minimum gate, a loopback Isolation Forest can add an experimental unusual-spend signal. It uses synthetic training data, reports per-flag evidence and model/fallback source, and does not infer impulse intent or fraud. User feedback is stored but is not used for training.
+- **Savings rules:** round-ups, weekly contributions and low-spend rewards are virtual ledger entries with transaction/date/week idempotency, cash/goal/daily-limit safeguards. Enabled rules are checked on startup and hourly; weekly contributions are limited to one per user-local Monday–Sunday week and may retry after an affordability skip. No rule transfers money.
+- **Risk profile:** five equally weighted factors (income regularity, essential-expense burden, savings runway, investment horizon, and loss comfort) produce a transparent 0–100 score and conservative/balanced/growth-oriented tier. The tier informs educational option fit and one-to-three-month essential liquidity reserves; self-declared loss comfort alone is not used to determine affordability.
 - **Investment simulator:** compares monthly contribution scenarios using server-defined return assumptions and contribution timing. Results are projections, not observed or guaranteed returns.
 - **Health and alerts:** health is a weighted heuristic across budget adherence, savings consistency, expense stability, emergency liquidity, and investment affordability. Alert listing refreshes derived signals and returns advisory records.
 
 ### Partial or not included
 
 - Category suggestions use merchant hints plus a Naive Bayes classifier trained on synthetic examples; users review suggestions, and the classifier has not been validated on real spending data.
-- The optional Python/scikit-learn service is experimental and trained on synthetic data. It falls back to Node rules/formulas when unavailable or when history is too short.
+- The optional Python/scikit-learn service is experimental and trained on synthetic data. Versioned model artifacts and pinned scikit-learn/joblib dependencies are included in the repository. `/healthz` reports process liveness; `/readyz` reports model readiness and returns `503` unless both artifacts load. Node rules/formulas remain visible as the fallback when the service is unavailable or history is too short.
 - Impulse labels are self-reported. Unusual-spend rules/models provide separate review prompts and do not establish intent or fraud.
-- Savings rules are invoked through API requests; there is no scheduled background job that autonomously transfers money.
+- Savings automation is an idempotent in-process scheduled evaluation; it creates only virtual entries and does not transfer money.
 - CSV import currently expects one amount column and one type/direction column. Separate Debit/Credit columns and additional local date formats require preprocessing.
 - Investment options use fixed illustrative assumptions; manual holdings support a threshold warning only. There are no live prices, brokerage orders, or bank connections.
 - Emergency mode is a session-local client reminder and non-mutating simulator; it does not persist or block savings calls.
@@ -169,7 +170,7 @@ These rules keep planned values, actual cash, and simulations separate:
 
 ## 7. HTTP API map
 
-All application routes start with `/api/v1`. The contract has 53 operations:
+All application routes start with `/api/v1`. The contract has 56 operations:
 
 | Group | Count | Main paths |
 |---|---:|---|
@@ -186,7 +187,7 @@ All application routes start with `/api/v1`. The contract has 53 operations:
 | Alerts | 3 | `/alerts*` |
 | What-if | 1 | `/what-if` |
 
-`GET /healthz` is a liveness endpoint outside the versioned 53-operation contract. Exact queries, request bodies, response fields, and error codes are in [API.md](./API.md).
+`GET /healthz` is a liveness endpoint outside the versioned 56-operation contract. Exact queries, request bodies, response fields, and error codes are in [API.md](./API.md).
 
 ## 8. Security and configuration
 

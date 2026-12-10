@@ -13,10 +13,10 @@ async function getTimezone(userId) {
 }
 
 function eventDate(value, timezone) {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return dateRangeForLocalDay(value, timezone).start;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { date: dateRangeForLocalDay(value, timezone).start, hasPurchaseTime: false };
   const result = new Date(value);
   if (!Number.isFinite(result.getTime())) throw new HttpError(422, 'VALIDATION_ERROR', 'Transaction date is invalid');
-  return result;
+  return { date: result, hasPurchaseTime: true };
 }
 
 function transactionDto(doc, timezone = DEFAULT_TIMEZONE) {
@@ -24,6 +24,7 @@ function transactionDto(doc, timezone = DEFAULT_TIMEZONE) {
   return {
     id: String(item._id), description: item.description, amount: paiseToRupees(item.amountPaise),
     type: item.type, category: item.category, date: calendarDateInTimezone(item.date, timezone),
+    purchaseTimeAvailable: Boolean(item.hasPurchaseTime),
     source: item.source, categorySource: item.categorySource || 'user', createdAt: new Date(item.createdAt).toISOString(),
     ...(item.spendingIntent ? { spendingIntent: item.spendingIntent } : {}),
     ...(item.notes ? { notes: item.notes } : {}),
@@ -42,7 +43,7 @@ async function createTransaction(userId, body) {
     category,
     categorySource: body.category ? 'user' : 'auto',
     ...(body.spendingIntent ? { spendingIntent: body.spendingIntent } : {}),
-    date: eventDate(body.date, timezone),
+    ...eventDate(body.date, timezone),
     notes: body.notes || '',
     source: 'manual',
   });
@@ -104,7 +105,7 @@ async function updateTransaction(userId, id, body) {
   if (body.category !== undefined) { doc.category = body.category; doc.categorySource = 'user'; }
   if (body.spendingIntent !== undefined) doc.spendingIntent = body.spendingIntent || undefined;
   if (body.notes !== undefined) doc.notes = body.notes;
-  if (body.date !== undefined) doc.date = eventDate(body.date, timezone);
+  if (body.date !== undefined) Object.assign(doc, eventDate(body.date, timezone));
   await doc.save();
   return transactionDto(doc, timezone);
 }

@@ -1,4 +1,4 @@
-const { parseCsv, resolveMapping, parseCsvDate } = require('../../services/csv.service');
+const { parseCsv, resolveMapping, parseCsvDate, parseCsvEventDate } = require('../../services/csv.service');
 const { transactionFingerprint } = require('../../utils/fingerprint');
 
 describe('CSV import helpers', () => {
@@ -13,6 +13,13 @@ describe('CSV import helpers', () => {
     expect(() => resolveMapping(['Date', 'Transaction Date', 'Description', 'Amount', 'Type'])).toThrow(/ambiguous/i);
     expect(() => parseCsvDate('01/02/2026', undefined, 'Asia/Kolkata')).toThrow(/Ambiguous/);
     expect(parseCsvDate('01/02/2026', 'DD/MM/YYYY', 'Asia/Kolkata').toISOString()).toBe('2026-01-31T18:30:00.000Z');
+  });
+
+  test('preserves purchase-time precision without fabricating a time for calendar dates', () => {
+    expect(parseCsvEventDate('2026-10-10', undefined, 'Asia/Kolkata')).toMatchObject({ hasPurchaseTime: false });
+    expect(parseCsvEventDate('2026-10-10T17:30:00.000Z', undefined, 'Asia/Kolkata')).toMatchObject({
+      date: new Date('2026-10-10T17:30:00.000Z'), hasPurchaseTime: true,
+    });
   });
 
   test('fingerprint normalizes text but distinguishes separate source rows', () => {

@@ -150,9 +150,11 @@ One rule configuration per user. Rules do not move money by themselves; only act
 |`lowSpendStreakEnabled`|Boolean|`false`|—|
 |`streakDays`|Number|`3`|integer 2–30|
 |`dailySavingsLimitPaise`|Number|`10000`|safe integer ≥0 (₹100 default); shared daily cap for automated allocation sources|
+|`weeklyContributionEnabled`|Boolean|`false`|—|
+|`weeklyContributionAmountPaise`|Number|`10000`|safe integer ≥0; must be positive when weekly contributions are enabled|
 |`createdAt`,`updatedAt`|Date|timestamps|UTC|
 
-Indexes: unique `{userId:1}`. Turning a rule on/off changes future eligible behavior only. Round-up formula in paise: `(ceil(expensePaise / stepPaise) * stepPaise) - expensePaise`; exact multiples yield zero. Enforce daily limit over local calendar day. Round-up triggered by transaction is idempotent per `(userId,triggerTransactionId,source)`.
+Indexes: unique `{userId:1}`. Turning a rule on/off changes future eligible behavior only. Round-up formula in paise: `(ceil(expensePaise / stepPaise) * stepPaise) - expensePaise`; exact multiples yield zero. Enforce daily limit over local calendar day. Weekly contributions are scheduled once per user-local Monday–Sunday week and keyed by that week's Monday date. Round-up triggered by transaction is idempotent per `(userId,triggerTransactionId,source)`.
 
 ### 8. `savingsEntries` (`SavingsEntry`)
 
@@ -165,7 +167,7 @@ Append-only virtual allocation/release journal. Never represents a bank balance,
 |`goalId`|ObjectId → SavingsGoal|required|must be same owner|
 |`kind`|String|required|`allocation|release`|
 |`amountPaise`|Number|required|safe integer >0, always positive magnitude|
-|`source`|String|required|`round_up|low_spend_streak|manual|surplus_recommendation|release`|
+|`source`|String|required|`round_up|low_spend_streak|weekly_contribution|manual|surplus_recommendation|release`|
 |`triggerTransactionId`|ObjectId → Transaction|unset|required for `round_up`; same owner|
 |`idempotencyKey`|String|unset|recommended for retries; unique per user when present|
 |`note`|String|`""`|max 300 chars|

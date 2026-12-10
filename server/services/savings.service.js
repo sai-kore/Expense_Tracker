@@ -17,6 +17,8 @@ const DEFAULT_RULES = Object.freeze({
   lowSpendStreakEnabled: false,
   streakDays: 3,
   dailySavingsLimit: 100,
+  weeklyContributionEnabled: false,
+  weeklyContributionAmount: 100,
 });
 const ROUND_UP_STEPS_PAISE = new Set([100, 500, 1000, 5000, 10000]);
 const mutationQueues = new Map();
@@ -61,8 +63,13 @@ function ruleDto(rule) {
     lowSpendStreakEnabled: rule?.lowSpendStreakEnabled ?? DEFAULT_RULES.lowSpendStreakEnabled,
     streakDays: rule?.streakDays ?? DEFAULT_RULES.streakDays,
     dailySavingsLimit: paiseToRupees(rule?.dailySavingsLimitPaise ?? 10000),
+    weeklyContributionEnabled: rule?.weeklyContributionEnabled ?? DEFAULT_RULES.weeklyContributionEnabled,
+    weeklyContributionAmount: paiseToRupees(rule?.weeklyContributionAmountPaise ?? 10000),
     automationGoalId: rule?.automationGoalId ? String(rule.automationGoalId) : null,
     lowSpendReward: paiseToRupees(rule?.lowSpendRewardPaise ?? 2000),
+    lastEvaluatedAt: rule?.lastEvaluatedAt ? new Date(rule.lastEvaluatedAt).toISOString() : null,
+    lastEvaluatedDate: rule?.lastEvaluatedDate || null,
+    lastEvaluationStatus: rule?.lastEvaluationStatus || null,
   };
 }
 
@@ -93,13 +100,13 @@ async function totalReserved(userId) {
   return Math.max(0, rows[0]?.balancePaise || 0);
 }
 
-async function getOverview(userId) {
+async function getOverview(userId, requestedMonth) {
   let lowSpendCheck;
   try { lowSpendCheck = await runDailyLowSpendCheck(userId); }
   catch (_error) { lowSpendCheck = { status: 'unavailable' }; }
   const { profile, timezone } = await userContext(userId);
   const now = new Date();
-  const month = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit' }).format(now);
+  const month = requestedMonth || new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit' }).format(now);
   const { start, endExclusive } = monthRangeForTimezone(month, timezone);
   const [reservedPaise, actualCashPaise, goalsCount, monthly] = await Promise.all([
     totalReserved(userId),
@@ -188,23 +195,32 @@ async function putRules(userId, body) {
   const roundUpToPaise = rupeesToPaise(body.roundUpTo);
   if (!ROUND_UP_STEPS_PAISE.has(roundUpToPaise)) throw new HttpError(422, 'VALIDATION_ERROR', 'roundUpTo must be 1, 5, 10, 50, or 100 rupees');
   const dailySavingsLimitPaise = rupeesToPaise(body.dailySavingsLimit, { allowZero: true });
-  const lowSpendRewardPaise = rupeesToPaise(body.lowSpendReward ?? 20);
   const previous = await SavingsRule.findOne({ userId }).lean();
+  const weeklyContributionEnabled = body.weeklyContributionEnabled ?? previous?.weeklyContributionEnabled ?? false;
+  const weeklyContributionAmountPaise = rupeesToPaise(
+    body.weeklyContributionAmount ?? paiseToRupees(previous?.weeklyContributionAmountPaise ?? 10000),
+    { allowZero: true },
+  );
+  if (weeklyContributionEnabled && weeklyContributionAmountPaise <= 0) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Weekly contribution amount must be greater than zero');
+  }
+  const lowSpendRewardPaise = rupeesToPaise(body.lowSpendReward ?? 20);
   let automationGoalId = body.automationGoalId === undefined ? previous?.automationGoalId : body.automationGoalId;
-  if (!automationGoalId && (body.roundUpEnabled || body.lowSpendStreakEnabled)) {
+  const anyAutomationEnabled = body.roundUpEnabled || body.lowSpendStreakEnabled || weeklyContributionEnabled;
+  if (!automationGoalId && anyAutomationEnabled) {
     const defaultGoal = await SavingsGoal.findOne({ userId, status: 'active' }).sort({ createdAt: 1, _id: 1 }).select('_id').lean();
     automationGoalId = defaultGoal?._id;
   }
-  if ((body.roundUpEnabled || body.lowSpendStreakEnabled) && !automationGoalId) {
+  if (anyAutomationEnabled && !automationGoalId) {
     throw new HttpError(422, 'SAVINGS_GOAL_REQUIRED', 'Create an active savings goal before enabling automatic savings rules');
   }
-  if (automationGoalId && (body.roundUpEnabled || body.lowSpendStreakEnabled)) {
+  if (automationGoalId && anyAutomationEnabled) {
     const goal = await SavingsGoal.findOne({ _id: automationGoalId, userId, status: 'active' }).select('_id').lean();
     if (!goal) throw new HttpError(422, 'SAVINGS_GOAL_REQUIRED', 'Choose an active savings goal for automatic allocations');
   }
   const rule = await SavingsRule.findOneAndUpdate(
     { userId },
-    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise, lowSpendRewardPaise, ...(automationGoalId ? { automationGoalId } : {}) }, ...(automationGoalId ? {} : { $unset: { automationGoalId: 1 } }), $setOnInsert: { userId } },
+    { $set: { roundUpEnabled: body.roundUpEnabled, roundUpToPaise, lowSpendStreakEnabled: body.lowSpendStreakEnabled, streakDays: body.streakDays, dailySavingsLimitPaise, weeklyContributionEnabled, weeklyContributionAmountPaise, lowSpendRewardPaise, ...(automationGoalId ? { automationGoalId } : {}) }, ...(automationGoalId ? {} : { $unset: { automationGoalId: 1 } }), $setOnInsert: { userId } },
     { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
   ).lean();
   return ruleDto(rule);
@@ -283,6 +299,12 @@ function localDateString(date, timezone) {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+function weeklyContributionPeriod(dateText) {
+  const weekday = new Date(`${dateText}T00:00:00.000Z`).getUTCDay();
+  const weekStart = shiftCalendarDate(dateText, -((weekday + 6) % 7));
+  return { weekStart, idempotencyKey: `auto-weekly-contribution:${weekStart}` };
+}
+
 async function assertLowSpendStreak(userId, timezone, streakDays) {
   const today = localDateString(new Date(), timezone);
   const streakStart = shiftCalendarDate(today, -streakDays);
@@ -322,16 +344,30 @@ async function assertLowSpendStreak(userId, timezone, streakDays) {
 async function runDailyLowSpendCheck(userId) {
   const rule = await SavingsRule.findOne({ userId }).lean();
   if (!rule?.lowSpendStreakEnabled) return { status: 'disabled' };
-  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured' };
   const { timezone } = await userContext(userId);
   const today = localDateString(new Date(), timezone);
-  const idempotencyKey = `auto-low-spend:${today}:${rule.streakDays}`;
+  const idempotencyKey = `auto-low-spend:${today}`;
+  const recordEvaluation = async (result) => {
+    const evaluatedAt = new Date();
+    await SavingsRule.updateOne({ _id: rule._id }, {
+      $set: { lastEvaluatedAt: evaluatedAt, lastEvaluatedDate: today, lastEvaluationStatus: result.status },
+    });
+    return { ...result, evaluatedAt: evaluatedAt.toISOString(), evaluatedDate: today };
+  };
+  if (rule.lastEvaluatedDate === today) {
+    return {
+      status: rule.lastEvaluationStatus === 'allocated' ? 'already_allocated' : (rule.lastEvaluationStatus || 'skipped'),
+      evaluatedAt: rule.lastEvaluatedAt?.toISOString?.() || null,
+      evaluatedDate: today,
+    };
+  }
+  if (!rule.automationGoalId) return recordEvaluation({ status: 'skipped', reason: 'goal_not_configured' });
   const prior = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
-  if (prior) return { status: 'already_allocated', amount: paiseToRupees(prior.amountPaise), entryId: String(prior._id) };
+  if (prior) return recordEvaluation({ status: 'already_allocated', amount: paiseToRupees(prior.amountPaise), entryId: String(prior._id) });
   try { await assertLowSpendStreak(userId, timezone, rule.streakDays); }
   catch (err) {
-    if (err.code === 'LOW_SPEND_HISTORY_INSUFFICIENT') return { status: 'insufficient_history' };
-    if (err.code === 'LOW_SPEND_STREAK_NOT_MET') return { status: 'not_qualified' };
+    if (err.code === 'LOW_SPEND_HISTORY_INSUFFICIENT') return recordEvaluation({ status: 'insufficient_history' });
+    if (err.code === 'LOW_SPEND_STREAK_NOT_MET') return recordEvaluation({ status: 'not_qualified' });
     throw err;
   }
   try {
@@ -340,14 +376,81 @@ async function runDailyLowSpendCheck(userId) {
       source: 'low_spend_streak', idempotencyKey,
       note: `Automatic reward for ${rule.streakDays} completed low-spend days`,
     });
-    return { status: 'allocated', amount: paiseToRupees(rule.lowSpendRewardPaise || 2000), entryId: allocation.entry.id };
+    return recordEvaluation({ status: 'allocated', amount: paiseToRupees(rule.lowSpendRewardPaise || 2000), entryId: allocation.entry.id });
   } catch (err) {
     if (['DAILY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE'].includes(err.code)) {
-      return { status: 'skipped', reason: err.code.toLowerCase() };
+      return recordEvaluation({ status: 'skipped', reason: err.code.toLowerCase() });
     }
-    if (err.code === 'DUPLICATE_ALLOCATION') return { status: 'already_allocated' };
+    if (err.code === 'DUPLICATE_ALLOCATION') return recordEvaluation({ status: 'already_allocated' });
     throw err;
   }
+}
+
+async function runWeeklySavingsCheck(userId) {
+  const rule = await SavingsRule.findOne({ userId }).lean();
+  if (!rule?.weeklyContributionEnabled) return { status: 'disabled' };
+  const { timezone } = await userContext(userId);
+  const today = localDateString(new Date(), timezone);
+  const { weekStart, idempotencyKey } = weeklyContributionPeriod(today);
+  const prior = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
+  if (prior) {
+    if (prior.kind !== 'allocation' || prior.source !== 'weekly_contribution') {
+      throw new HttpError(409, 'IDEMPOTENCY_KEY_CONFLICT', 'Weekly contribution idempotency key is already used by another savings entry');
+    }
+    return {
+      status: 'already_allocated',
+      amount: paiseToRupees(prior.amountPaise),
+      entryId: String(prior._id),
+      weekStart,
+    };
+  }
+  if (!rule.automationGoalId) return { status: 'skipped', reason: 'goal_not_configured', weekStart };
+  try {
+    const allocation = await createAllocation(userId, {
+      goalId: String(rule.automationGoalId),
+      amount: paiseToRupees(rule.weeklyContributionAmountPaise),
+      source: 'weekly_contribution',
+      idempotencyKey,
+      note: `Weekly savings contribution for the week of ${weekStart}`,
+    });
+    return {
+      status: 'allocated',
+      amount: paiseToRupees(rule.weeklyContributionAmountPaise),
+      entryId: allocation.entry.id,
+      weekStart,
+    };
+  } catch (err) {
+    if (err.code === 'DUPLICATE_ALLOCATION') {
+      const existing = await SavingsEntry.findOne({ userId, idempotencyKey }).lean();
+      if (existing && (existing.kind !== 'allocation' || existing.source !== 'weekly_contribution')) {
+        throw new HttpError(409, 'IDEMPOTENCY_KEY_CONFLICT', 'Weekly contribution idempotency key is already used by another savings entry');
+      }
+      return { status: 'already_allocated', weekStart };
+    }
+    if (['DAILY_SAVINGS_LIMIT', 'INSUFFICIENT_AVAILABLE_CASH', 'OPENING_BALANCE_REQUIRED', 'GOAL_TARGET_EXCEEDED', 'GOAL_NOT_ACTIVE', 'WEEKLY_CONTRIBUTION_DISABLED'].includes(err.code)) {
+      return { status: 'skipped', reason: err.code.toLowerCase(), weekStart };
+    }
+    throw err;
+  }
+}
+
+async function runScheduledLowSpendChecks() {
+  const rules = await SavingsRule.find({
+    $or: [{ lowSpendStreakEnabled: true }, { weeklyContributionEnabled: true }],
+  }).select('userId lowSpendStreakEnabled weeklyContributionEnabled').lean();
+  const results = [];
+  for (const rule of rules) {
+    try {
+      const result = {};
+      if (rule.lowSpendStreakEnabled) result.lowSpendStreak = await runDailyLowSpendCheck(rule.userId);
+      if (rule.weeklyContributionEnabled) result.weeklyContribution = await runWeeklySavingsCheck(rule.userId);
+      results.push({ userId: String(rule.userId), result });
+    } catch (error) {
+      console.error(`Scheduled savings check failed for ${rule.userId}: ${error.message}`);
+      results.push({ userId: String(rule.userId), error });
+    }
+  }
+  return results;
 }
 
 async function createAllocation(userId, body) {
@@ -374,6 +477,16 @@ async function createAllocation(userId, body) {
       }
     } else if (body.source === 'low_spend_streak') {
       if (!rule?.lowSpendStreakEnabled) throw new HttpError(409, 'LOW_SPEND_STREAK_DISABLED', 'Enable the low-spend streak rule before allocating this reward');
+    } else if (body.source === 'weekly_contribution') {
+      if (!rule?.weeklyContributionEnabled) throw new HttpError(409, 'WEEKLY_CONTRIBUTION_DISABLED', 'Enable weekly contributions before creating a weekly allocation');
+      if (amountPaise !== rule.weeklyContributionAmountPaise) {
+        throw new HttpError(422, 'VALIDATION_ERROR', 'Weekly contribution amount must match the configured rule');
+      }
+      const { timezone } = await userContext(userId);
+      const { idempotencyKey } = weeklyContributionPeriod(localDateString(new Date(), timezone));
+      if (body.idempotencyKey !== idempotencyKey) {
+        throw new HttpError(409, 'WEEKLY_CONTRIBUTION_NOT_DUE', 'Weekly contributions can only be recorded for the current local week');
+      }
     }
     const { profile, timezone } = await userContext(userId);
     if (body.source === 'low_spend_streak') await assertLowSpendStreak(userId, timezone, rule.streakDays);
@@ -458,7 +571,9 @@ async function getEntry(userId, id) {
 module.exports = {
   getOverview, listGoals, createGoal, updateGoal, deleteGoal,
   getRules, putRules, createAllocation, releaseSavings, listEntries, getEntry,
-  autoRoundUpForTransaction, runDailyLowSpendCheck,
+  autoRoundUpForTransaction, runDailyLowSpendCheck, runWeeklySavingsCheck,
+  runScheduledLowSpendChecks,
+  weeklyContributionPeriod,
   // Used by tests and future rule-trigger workflows.
   DEFAULT_RULES,
 };
