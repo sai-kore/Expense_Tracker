@@ -13,3 +13,4 @@ __pycache__/
 
 ml/data/generated/
 coverage/
+*.traineddata

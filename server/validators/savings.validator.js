@@ -25,6 +25,9 @@ const rulesBody = z.object({
   dailySavingsLimit: z.number().finite().refine((value) => {
     try { require('../utils/money').rupeesToPaise(value, { allowZero: true }); return true; } catch { return false; }
   }, 'Must be a non-negative amount with at most two decimal places'),
+  monthlySavingsLimit: z.number().finite().refine((value) => {
+    try { require('../utils/money').rupeesToPaise(value, { allowZero: true }); return true; } catch { return false; }
+  }, 'Must be a non-negative amount with at most two decimal places').optional(),
   automationGoalId: objectIdSchema.nullable().optional(),
   lowSpendReward: positiveMoneySchema.optional().default(20),
 }).strict().superRefine((value, ctx) => {
@@ -52,8 +55,8 @@ const releaseSavings = z.object({
 }).strict();
 const entriesQuery = z.object({
   page: pageSchema.default(1), limit: limitSchema.default(20),
-  goalId: objectIdSchema.optional(), kind: z.enum(['allocation', 'release']).optional(),
-  source: z.enum(['round_up', 'low_spend_streak', 'weekly_contribution', 'manual', 'surplus_recommendation', 'release']).optional(),
+  goalId: objectIdSchema.optional(), kind: z.enum(['allocation', 'release', 'reversal']).optional(),
+  source: z.enum(['round_up', 'low_spend_streak', 'weekly_contribution', 'manual', 'surplus_recommendation', 'release', 'reversal']).optional(),
   from: calendarDateSchema.optional(), to: calendarDateSchema.optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.from && value.to && value.from > value.to) ctx.addIssue({ code: 'custom', path: ['to'], message: 'to must be on or after from' });

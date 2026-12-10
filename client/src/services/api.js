@@ -84,11 +84,21 @@ export const api = {
   updateTransaction: (id, body) => request(`/transactions/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deleteTransaction: (id) => request(`/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   suggestCategory: (description) => request('/transactions/category-suggestion', json('POST', { description })),
-  previewCsv: (file, dateFormat) => {
-    const body = new FormData(); body.append('file', file);
-    if (dateFormat) body.append('dateFormat', dateFormat);
+  previewCsv: (file, options = {}) => {
+    const opts = typeof options === 'string' ? { dateFormat: options } : (options || {});
+    const body = new FormData();
+    body.append('file', file);
+    if (opts.dateFormat) body.append('dateFormat', opts.dateFormat);
+    if (opts.delimiter) body.append('delimiter', opts.delimiter);
+    if (opts.mapping && Object.keys(opts.mapping).length > 0) body.append('mapping', JSON.stringify(opts.mapping));
     return request('/transactions/import/preview', { method: 'POST', body });
   },
+  extractDocument: (file) => {
+    const body = new FormData();
+    body.append('file', file);
+    return request('/transactions/import/extract', { method: 'POST', body });
+  },
+  confirmImport: (payload) => request('/transactions/import/confirm', json('POST', payload)),
   importCsv: (file, categories = {}, dateFormat) => {
     const body = new FormData(); body.append('file', file);
     body.append('categories', JSON.stringify(categories));

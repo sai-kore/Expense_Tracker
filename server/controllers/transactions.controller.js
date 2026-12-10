@@ -1,5 +1,6 @@
 const service = require('../services/transactions.service');
 const csvService = require('../services/csv.service');
+const documentExtractService = require('../services/documentExtract.service');
 const { sendSuccess } = require('../utils/response');
 
 const create = async (req, res, next) => {
@@ -38,9 +39,23 @@ const importCsv = async (req, res, next) => {
 
 const previewCsv = async (req, res, next) => {
   try {
-    const result = await csvService.previewCsv(req.file, req.body || {});
+    const result = await csvService.previewCsv(req.file, req.body || {}, req.user?.id || null);
     return sendSuccess(res, result);
   } catch (err) { return next(err); }
 };
 
-module.exports = { create, list, get, update, remove, importCsv, previewCsv };
+const extractDocument = async (req, res, next) => {
+  try {
+    const result = await documentExtractService.extractDocument(req.user.id, req.file);
+    return sendSuccess(res, result);
+  } catch (err) { return next(err); }
+};
+
+const confirmImport = async (req, res, next) => {
+  try {
+    const result = await csvService.confirmWizardImport(req.user.id, req.body || {});
+    return sendSuccess(res, result, { status: 201 });
+  } catch (err) { return next(err); }
+};
+
+module.exports = { create, list, get, update, remove, importCsv, previewCsv, extractDocument, confirmImport };

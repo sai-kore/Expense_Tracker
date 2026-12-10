@@ -23,7 +23,7 @@ function createApp({ env = getEnv() } = {}) {
 
   app.disable('x-powered-by');
   app.use(createCorsMiddleware(env.FRONTEND_ORIGINS));
-  app.use(express.json({ limit: '1mb', strict: true }));
+  app.use(express.json({ limit: '5mb', strict: true }));
   app.use(cookieParser());
 
   app.get('/healthz', (req, res) => res.status(200).json({ success: true, data: { status: 'ok' } }));

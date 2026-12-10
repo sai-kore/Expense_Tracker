@@ -8,6 +8,7 @@ const savingsRuleSchema = new mongoose.Schema({
   lowSpendStreakEnabled: { type: Boolean, default: false },
   streakDays: { type: Number, min: 2, max: 30, validate: Number.isInteger, default: 3 },
   dailySavingsLimitPaise: { type: Number, min: 0, validate: Number.isSafeInteger, default: 10000 },
+  monthlySavingsLimitPaise: { type: Number, min: 0, validate: Number.isSafeInteger, default: 300000 },
   weeklyContributionEnabled: { type: Boolean, default: false },
   weeklyContributionAmountPaise: { type: Number, min: 0, validate: Number.isSafeInteger, default: 10000 },
   automationGoalId: { type: mongoose.Schema.Types.ObjectId, ref: 'SavingsGoal' },

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './services/api.js';
+import SmartImportWizard from './components/SmartImportWizard.jsx';
 
 const money = (value) => value == null ? '—' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value) || 0);
 const dateToday = () => new Date().toISOString().slice(0, 10);
@@ -16,8 +17,6 @@ function Message({ children, error = false }) {
 export default function StudentToolsScreen() {
   const [description, setDescription] = useState('');
   const [suggestion, setSuggestion] = useState(null);
-  const [csvFile, setCsvFile] = useState(null);
-  const [csvRows, setCsvRows] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [bills, setBills] = useState([]);
   const [goals, setGoals] = useState([]);
@@ -56,29 +55,6 @@ export default function StudentToolsScreen() {
     setBusy(true); setError(''); setMessage('');
     try { setSuggestion(await api.suggestCategory(description.trim())); }
     catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  }
-  async function previewCsv(file) {
-    if (!file) return;
-    setCsvFile(file); setCsvRows([]); setError(''); setMessage('');
-    if (file.size > 5 * 1024 * 1024) { setError('CSV file must be 5 MB or smaller.'); return; }
-    setBusy(true);
-    try { const result = await api.previewCsv(file); setCsvRows(result.rows || []); }
-    catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  }
-  function updateCsvCategory(rowNumber, category) {
-    setCsvRows((rows) => rows.map((row) => row.rowNumber === rowNumber ? { ...row, category } : row));
-  }
-  async function importReviewedCsv() {
-    if (!csvFile || csvRows.some((row) => !row.category?.trim())) { setError('Choose a category for every row before importing.'); return; }
-    setBusy(true); setError(''); setMessage('');
-    try {
-      const categories = Object.fromEntries(csvRows.map((row) => [String(row.rowNumber), row.category.trim()]));
-      const result = await api.importCsv(csvFile, categories);
-      setMessage(`Import finished: ${result.imported || 0} imported, ${result.duplicates || 0} duplicates, ${result.failed || 0} rows need attention.`);
-      setCsvRows([]); setCsvFile(null); await refresh();
-    } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
   async function saveIntent(transaction, intent) {
@@ -134,9 +110,8 @@ export default function StudentToolsScreen() {
       {suggestion && <p style={{ fontSize: 12, marginTop: 12 }}>{suggestion.category ? <><b>{suggestion.category}</b> · {suggestion.reason} ({Math.round((suggestion.confidence || 0) * 100)}% confidence)</> : suggestion.reason || 'No clear match. Choose a category manually.'}</p>}
     </ToolCard>
 
-    <ToolCard title="Import a CSV with category review" description="Preview suggestions, correct any row, then confirm. Genuine duplicate transactions are retained; retrying the exact same file is idempotent.">
-      <input type="file" aria-label="CSV file to review" accept=".csv,text/csv" onChange={(e) => previewCsv(e.target.files?.[0])} disabled={busy}/>
-      {csvRows.length > 0 && <><div style={{ overflowX: 'auto', marginTop: 14 }}><table className="data-table"><thead><tr><th>Row</th><th>Description</th><th>Suggested category</th><th>Reason</th></tr></thead><tbody>{csvRows.map((row) => <tr key={row.rowNumber}><td>{row.rowNumber}</td><td>{row.description}</td><td><input aria-label={`Category for row ${row.rowNumber}`} style={inputStyle} value={row.category || ''} onChange={(e) => updateCsvCategory(row.rowNumber, e.target.value)}/></td><td>{row.suggestionReason || (row.suggestedCategory ? 'Merchant match' : 'No suggestion')}</td></tr>)}</tbody></table></div><button style={{ ...buttonStyle, marginTop: 12 }} disabled={busy} onClick={importReviewedCsv}>{busy ? 'Importing…' : `Confirm ${csvRows.length} rows`}</button></>}
+    <ToolCard title="Smart Import Wizard" description="Upload a CSV statement, PDF statement/invoice, or receipt image. Map columns, review potential duplicates, edit extracted fields, and confirm only verified transactions.">
+      <SmartImportWizard onImportComplete={refresh} />
     </ToolCard>
 
     <ToolCard title="Self-reported purchase intent" description="These are your labels, not an AI conclusion. Unusual-spending prompts remain separate from intent.">

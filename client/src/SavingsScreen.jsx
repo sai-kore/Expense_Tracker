@@ -18,11 +18,11 @@ function Progress({ value }) {
 
 function editableRules(rule) {
   const {
-    roundUpEnabled, roundUpTo, lowSpendStreakEnabled, streakDays, dailySavingsLimit,
+    roundUpEnabled, roundUpTo, lowSpendStreakEnabled, streakDays, dailySavingsLimit, monthlySavingsLimit,
     weeklyContributionEnabled, weeklyContributionAmount, automationGoalId, lowSpendReward,
   } = rule;
   return {
-    roundUpEnabled, roundUpTo, lowSpendStreakEnabled, streakDays, dailySavingsLimit,
+    roundUpEnabled, roundUpTo, lowSpendStreakEnabled, streakDays, dailySavingsLimit, monthlySavingsLimit,
     weeklyContributionEnabled, weeklyContributionAmount, automationGoalId, lowSpendReward,
   };
 }
@@ -53,6 +53,7 @@ export default function SavingsScreen() {
   const [profile, setProfile] = useState(null);
   const [rules, setRules] = useState(null);
   const [dailyLimit, setDailyLimit] = useState('');
+  const [monthlyLimit, setMonthlyLimit] = useState('');
   const [weeklyContributionAmount, setWeeklyContributionAmount] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -84,10 +85,12 @@ export default function SavingsScreen() {
       };
       setRules(loadedRules);
       setDailyLimit(String(loadedRules.dailySavingsLimit ?? ''));
+      setMonthlyLimit(String(loadedRules.monthlySavingsLimit ?? ''));
       setWeeklyContributionAmount(String(loadedRules.weeklyContributionAmount ?? ''));
     } else {
       setRules(null);
       setDailyLimit('');
+      setMonthlyLimit('');
       setWeeklyContributionAmount('');
     }
     setProfile(profileResult.status === 'fulfilled' ? profileResult.value : null);
@@ -179,6 +182,25 @@ export default function SavingsScreen() {
     }
   }
 
+  async function saveMonthlyLimit() {
+    if (!rules) return;
+    const value = Number(monthlyLimit);
+    if (!Number.isFinite(value) || value < 0) {
+      setError('Monthly savings limit must be zero or more.');
+      return;
+    }
+    const previous = rules;
+    const updated = { ...rules, monthlySavingsLimit: value };
+    setRules(updated);
+    try {
+      await api.setRules(editableRules(updated));
+      setError('Monthly savings limit saved.');
+    } catch (failure) {
+      setRules(previous);
+      setError(failure.message);
+    }
+  }
+
   async function saveWeeklyContributionAmount() {
     if (!rules) return;
     const value = Number(weeklyContributionAmount);
@@ -257,8 +279,9 @@ export default function SavingsScreen() {
         {[['roundUpEnabled', 'Round-Up Savings', 'Save spare change from each spend'], ['lowSpendStreakEnabled', 'Low-Spending Streak', 'Celebrate careful spending'], ['weeklyContributionEnabled', 'Weekly Contribution', 'Automatically earmark a fixed amount once each week']].map(([key, label, description]) =>
           <div className="rule-row" key={key}><div><b>{label}</b><small>{description}</small></div><button className={`toggle ${rules?.[key] ? 'on' : ''}`} onClick={() => toggle(key)} disabled={!rules} aria-label={`Toggle ${label}`}><i/></button></div>)}
         <div className="daily-limit-rule"><label htmlFor="daily-saving-limit">Daily savings limit<input id="daily-saving-limit" type="number" min="0" step="1" value={dailyLimit} onChange={event => setDailyLimit(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveDailyLimit}>Save limit</button></div>
+        <div className="daily-limit-rule"><label htmlFor="monthly-saving-limit">Monthly savings limit<input id="monthly-saving-limit" type="number" min="0" step="1" value={monthlyLimit} onChange={event => setMonthlyLimit(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveMonthlyLimit}>Save monthly</button></div>
         <div className="daily-limit-rule"><label htmlFor="weekly-contribution-amount">Weekly contribution amount<input id="weekly-contribution-amount" type="number" min="0.01" step="0.01" value={weeklyContributionAmount} onChange={event => setWeeklyContributionAmount(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveWeeklyContributionAmount}>Save amount</button></div>
-        <p className="data-note">Enabled weekly contributions are attempted once per local Monday–Sunday week and checked against available cash, goal balance, and the daily automation limit. Savings rules only earmark money; they do not transfer funds.</p>
+        <p className="data-note">Enabled weekly contributions are attempted once per local Monday–Sunday week and checked against available cash after essential bills and risk reserves, goal balance, and the daily and monthly automation limits. Savings rules only earmark money; they do not transfer funds.</p>
       </Box>
       <Box>
         <h3>Round-Up Simulation</h3>

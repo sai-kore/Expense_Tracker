@@ -39,7 +39,7 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     const { agent } = await authenticatedAgent();
     await setCashProfile(agent);
     expect((await agent.get('/api/v1/savings/rules').expect(200)).body.data).toEqual({
-      roundUpEnabled: false, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100,
+      roundUpEnabled: false, roundUpTo: 10, lowSpendStreakEnabled: false, streakDays: 3, dailySavingsLimit: 100, monthlySavingsLimit: 3000,
       weeklyContributionEnabled: false, weeklyContributionAmount: 100,
       automationGoalId: null, lowSpendReward: 20,
       lastEvaluatedAt: null, lastEvaluatedDate: null, lastEvaluationStatus: null,
@@ -121,7 +121,9 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     await agent.post('/api/v1/savings/allocations').send({
       goalId: goal.id, amount: 6.5, source: 'round_up', transactionId: transaction.body.data.id,
     }).expect(409);
-    await agent.delete(`/api/v1/transactions/${transaction.body.data.id}`).expect(409);
+    const deleted = await agent.delete(`/api/v1/transactions/${transaction.body.data.id}`).expect(200);
+    expect(deleted.body.data.reversedSavings).toHaveLength(1);
+    expect(deleted.body.data.reversedSavings[0]).toMatchObject({ kind: 'reversal', amount: 6.5 });
     const automatic = await agent.post('/api/v1/transactions').send({
       description: 'Coffee', amount: 23.5, type: 'expense', category: 'food', date: localToday(),
     }).expect(201);
@@ -129,7 +131,7 @@ describe('virtual savings goals, rules, and append-only allocations', () => {
     expect(await SavingsEntry.countDocuments({ userId, triggerTransactionId: automatic.body.data.id, source: 'round_up' })).toBe(1);
     const automaticTransaction = await Transaction.findById(automatic.body.data.id);
     expect(await require('../../services/savings.service').autoRoundUpForTransaction(userId, automaticTransaction)).toMatchObject({ status: 'already_allocated', amount: 6.5 });
-    expect(await SavingsEntry.countDocuments({ userId })).toBe(3);
+    expect(await SavingsEntry.countDocuments({ userId })).toBe(4);
     expect(automaticTransaction).toBeTruthy();
   });
 

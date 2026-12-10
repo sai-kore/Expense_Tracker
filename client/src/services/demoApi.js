@@ -25,7 +25,7 @@ const defaults=()=>({
   savingsBalance:3200,
   monthlyAllocated:1800,
   profile:{monthlyAllowance:20000,monthlyStipend:0,monthlyOtherIncome:0,openingBalance:9600,openingBalanceAsOf:'2026-12-01',timezone:'Asia/Kolkata',riskTolerance:'moderate',savingsTarget:3000,fixedExpenses:[]},
-  rules:{roundUpEnabled:true,roundUpTo:10,lowSpendStreakEnabled:true,streakDays:7,dailySavingsLimit:100,weeklyContributionEnabled:false,weeklyContributionAmount:100},
+  rules:{roundUpEnabled:true,roundUpTo:10,lowSpendStreakEnabled:true,streakDays:7,dailySavingsLimit:100,monthlySavingsLimit:3000,weeklyContributionEnabled:false,weeklyContributionAmount:100},
   upcoming:[
     {id:'plan-1',occurrenceId:'bill-1',name:'Hostel Rent',category:'housing',amount:5000,dueDate:'2026-12-10',isEssential:true,status:'planned'},
     {id:'plan-2',occurrenceId:'bill-2',name:'Internet Bill',category:'housing',amount:799,dueDate:'2026-12-12',isEssential:true,status:'planned'},
