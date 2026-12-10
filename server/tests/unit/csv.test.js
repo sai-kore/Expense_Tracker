@@ -90,4 +90,27 @@ describe('CSV import helpers', () => {
     expect(pdfRows[0]).toMatchObject({ date: '2026-12-10', description: 'Zomato Order', amount: 250, type: 'expense' });
     expect(pdfRows[1]).toMatchObject({ date: '2026-12-11', description: 'Stipend Credit', amount: 10000, type: 'income' });
   });
+
+  test('does not invent today date for receipts missing a date and returns a validation error', () => {
+    const noDateRows = parseReceiptText('Campus Bookstore\nTotal: ₹450.00\n', 0.9, 'Asia/Kolkata');
+    expect(noDateRows).toHaveLength(1);
+    expect(noDateRows[0]).toMatchObject({
+      date: '',
+      calendarDate: null,
+      rawDate: '',
+      amount: 450,
+      description: 'Campus Bookstore',
+    });
+    expect(noDateRows[0].parseError).toMatch(/date/i);
+
+    const noDateOrAmountRows = parseReceiptText('Campus Bookstore\nThank you for visiting\n', 0.9, 'Asia/Kolkata');
+    expect(noDateOrAmountRows).toHaveLength(1);
+    expect(noDateOrAmountRows[0]).toMatchObject({
+      date: '',
+      calendarDate: null,
+      amount: '',
+    });
+    expect(noDateOrAmountRows[0].parseError).toMatch(/date/i);
+    expect(noDateOrAmountRows[0].parseError).toMatch(/amount/i);
+  });
 });

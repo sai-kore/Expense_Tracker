@@ -160,8 +160,9 @@ function extractMerchantFromText(text) {
 function parseReceiptText(text, ocrConfidence = 0.85, timezone = DEFAULT_TIMEZONE) {
   const description = extractMerchantFromText(text);
   const { amount, highConfidence: amountHighConf } = extractAmountFromReceiptText(text);
-  const date = extractDateFromText(text, timezone) || calendarDateInTimezone(new Date(), timezone);
-  const dateFound = Boolean(extractDateFromText(text, timezone));
+  const extractedDate = extractDateFromText(text, timezone);
+  const dateFound = Boolean(extractedDate);
+  const date = extractedDate || '';
   const reference = extractReferenceFromText(text);
   const isIncome = /\b(?:stipend|salary|refund|credited|cashback|received\s+from)\b/i.test(text);
   const type = isIncome ? 'income' : 'expense';
@@ -174,10 +175,18 @@ function parseReceiptText(text, ocrConfidence = 0.85, timezone = DEFAULT_TIMEZON
 
   const confidence = Number((Math.max(0.1, Math.min(0.99, (ocrConfidence * 0.5) + (fieldScore * 0.5)))).toFixed(2));
 
+  const parseErrors = [];
+  if (!dateFound) {
+    parseErrors.push('Date could not be detected automatically — please enter it');
+  }
+  if (amount === null) {
+    parseErrors.push('Amount could not be detected automatically — please enter it');
+  }
+
   return [{
     rowNumber: 1,
     date,
-    calendarDate: date,
+    calendarDate: extractedDate || null,
     rawDate: date,
     description,
     amount: amount ?? '',
@@ -188,7 +197,7 @@ function parseReceiptText(text, ocrConfidence = 0.85, timezone = DEFAULT_TIMEZON
     confidence,
     suggestionReason: suggestion?.reason || 'Extracted from document',
     isDraft: true,
-    parseError: amount === null ? 'Amount could not be detected automatically — please enter it' : null,
+    parseError: parseErrors.length ? parseErrors.join('; ') : null,
   }];
 }
 
