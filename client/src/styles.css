@@ -967,3 +967,39 @@
 .insight-bar-base{height:4px;border-radius:4px;background:#d6ccf8}
 
 @media(max-width:900px){.timeline-kpi-strip,.safety-guardrails-grid,.health-history-grid{grid-template-columns:1fr 1fr}.safety-readiness-row{grid-template-columns:1fr}}
+
+/* Keep Expense tab text comfortably readable across its dense data panels. */
+.expense-screen .screen-stat small{font-size:14px}
+.expense-screen .screen-stat>div>span{font-size:14px}
+.expense-screen .screen-box h3{font-size:20px}
+.expense-screen .screen-legend>span,.expense-screen .screen-legend b{font-size:14px}
+.expense-screen .expense-trend-panel .screen-chart .recharts-cartesian-axis-tick-value{font-size:13px}
+.expense-screen .expense-insight-row b{font-size:15px}
+.expense-screen .expense-insight-row small{font-size:14px;line-height:1.5}
+.expense-screen .expense-view-all{font-size:15px}
+.expense-screen .expense-table th{font-size:14px}
+.expense-screen .expense-table td{font-size:14px}
+.expense-screen .expense-merchant-name{font-size:14px}
+.expense-screen .expense-category-chip{font-size:12px}
+.expense-screen .expense-amount{font-size:15px!important}
+.expense-screen .anomaly-review-heading p,.expense-screen .anomaly-review-note p{font-size:14px}
+.expense-screen .anomaly-review-summary span,.expense-screen .anomaly-item-footer{font-size:13px}
+.expense-screen .anomaly-item-category{font-size:15px}
+.expense-screen .anomaly-item-source{font-size:12px}
+.expense-screen .anomaly-item-reason{font-size:14px}
+.expense-screen .anomaly-feedback-actions .btn{font-size:13px}
+.expense-screen .expense-empty{font-size:14px}
+
+@media(max-width:680px){
+ .expense-screen .screen-title p{font-size:15px}
+ .expense-screen .screen-stat small,.expense-screen .screen-stat>div>span{font-size:12px}
+ .expense-screen .screen-box h3{font-size:17px}
+ .expense-screen .screen-legend>span,.expense-screen .screen-legend b{font-size:12px}
+ .expense-screen .expense-trend-panel .screen-chart .recharts-cartesian-axis-tick-value{font-size:12px}
+ .expense-screen .expense-insight-row b{font-size:14px}
+ .expense-screen .expense-insight-row small{font-size:13px}
+ .expense-screen .expense-table th,.expense-screen .expense-table td{font-size:13px}
+ .expense-screen .expense-merchant-name{font-size:13px}
+ .expense-screen .expense-category-chip{font-size:12px}
+ .expense-screen .anomaly-review-heading p,.expense-screen .anomaly-review-note p,.expense-screen .anomaly-item-reason{font-size:13px}
+}
