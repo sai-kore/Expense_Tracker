@@ -1780,3 +1780,40 @@
 @media(max-width:900px){.auth-visual{padding-inline:clamp(28px,5vw,60px)}.auth-visual-content h1{font-size:clamp(40px,5vw,58px)}}
 .app-shell .top-profile .top-avatar{display:grid;place-items:center;background:#eee9ff!important;color:#3826a9!important;-webkit-text-fill-color:#3826a9!important;font-weight:800!important;line-height:1!important;letter-spacing:.015em;text-align:center;text-shadow:none;opacity:1}
 .app-shell.theme-dark .top-profile .top-avatar{background:#ded4ff!important;color:#28145f!important;-webkit-text-fill-color:#28145f!important;border:1px solid #bca8ff;box-shadow:0 0 0 3px rgba(185,165,255,.12)}
+.settings-page{width:100%;max-width:1440px;margin:0 auto;padding-bottom:28px}
+.settings-page .page-title{align-items:flex-start;margin-bottom:26px}
+.settings-page .page-title .eyebrow{font-size:11px;margin-bottom:8px}
+.settings-page .page-title h1{font-size:clamp(30px,3vw,38px);line-height:1.12;letter-spacing:-.04em;margin-bottom:7px}
+.settings-page .page-title p{font-size:15px;line-height:1.65;margin:0}
+.settings-page>.settings-card,.settings-page>.profile-settings-card{margin-bottom:18px;border-radius:18px}
+.settings-page>.settings-card{min-height:92px;padding:19px 23px;gap:17px}
+.settings-page .settings-avatar{display:grid;width:54px;height:54px;flex:0 0 54px;place-items:center;border:1px solid var(--icon-border);border-radius:16px;background:var(--icon);color:var(--purple);font:800 16px/1 var(--heading)}
+.settings-page>.settings-card h3{font-size:16px;line-height:1.35;margin:0 0 4px}
+.settings-page>.settings-card p{font-size:14px;line-height:1.5;margin:0}
+.settings-page>.profile-settings-card{padding:27px}
+.settings-page .profile-settings-card>div:first-child h3{font-size:21px;letter-spacing:-.025em;margin:0 0 7px}
+.settings-page .profile-settings-card>div:first-child p{font-size:14px;line-height:1.65;margin:0 0 22px}
+.settings-page .profile-settings-form{gap:18px 16px}
+.settings-page .profile-settings-form label{gap:8px;font-size:14px;line-height:1.4;font-weight:650;color:#34364a}
+.settings-page .profile-settings-form input,.settings-page .profile-settings-form select{height:48px;padding:0 14px;border-radius:12px;font-size:15px}
+.settings-page .profile-settings-form input:focus,.settings-page .profile-settings-form select:focus{border-color:#7865dc;box-shadow:0 0 0 3px rgba(73,53,198,.12);outline:0}
+.settings-page .risk-assessment-fields{gap:2px 18px;margin-top:2px;padding:21px;border-radius:16px}
+.settings-page .risk-assessment-fields h3{font-size:18px;line-height:1.35;margin:0 0 5px}
+.settings-page .risk-assessment-fields>p{font-size:13px;line-height:1.65;margin-bottom:8px}
+.settings-page .risk-assessment-fields label{font-size:14px;gap:8px}
+.settings-page .fixed-expenses-editor{padding:20px;border-radius:16px}
+.settings-page .fixed-expenses-editor>header{margin-bottom:16px}
+.settings-page .fixed-expenses-editor>header h3{font-size:17px;line-height:1.4;margin-bottom:5px}
+.settings-page .fixed-expenses-editor>header p,.settings-page .fixed-expenses-empty{font-size:13px;line-height:1.6}
+.settings-page .fixed-expense-row{gap:12px;padding:15px;border-radius:13px}
+.settings-page .fixed-expense-row label{font-size:13px;line-height:1.4;gap:7px}
+.settings-page .fixed-expense-row input:not([type=checkbox]),.settings-page .fixed-expense-row select{height:44px;padding:0 11px;font-size:14px;border-radius:10px}
+.settings-page .profile-settings-actions{gap:14px;padding-top:8px}
+.settings-page .profile-settings-actions span{font-size:13px;line-height:1.5}
+.settings-page .profile-settings-actions .btn{min-height:46px;padding-inline:20px;font-size:14px}
+.theme-dark .settings-page .profile-settings-form label,.theme-dark .settings-page .fixed-expense-row label{color:var(--body)}
+.theme-dark .settings-page .risk-assessment-fields,.theme-dark .settings-page .fixed-expenses-editor{background:var(--surface-raised)!important;border-color:var(--border)!important}
+.theme-dark .settings-page .profile-settings-form input,.theme-dark .settings-page .profile-settings-form select,.theme-dark .settings-page .fixed-expense-row input:not([type=checkbox]),.theme-dark .settings-page .fixed-expense-row select{background:var(--surface)!important;color:var(--ink)!important;border-color:var(--border)!important}
+.theme-dark .settings-page .profile-settings-form input:focus,.theme-dark .settings-page .profile-settings-form select:focus{border-color:#9582e6!important;box-shadow:0 0 0 3px rgba(165,145,255,.15)}
+@media(max-width:900px){.settings-page{max-width:none}.settings-page>.profile-settings-card{padding:22px}.settings-page .profile-settings-form{gap:15px 13px}}
+@media(max-width:600px){.settings-page{padding-bottom:16px}.settings-page .page-title{margin-bottom:19px}.settings-page .page-title h1{font-size:30px}.settings-page .page-title p{font-size:14px}.settings-page>.settings-card{min-height:78px;padding:15px;gap:13px}.settings-page .settings-avatar{width:46px;height:46px;flex-basis:46px}.settings-page>.settings-card h3{font-size:15px}.settings-page>.settings-card p{font-size:13px}.settings-page>.profile-settings-card{padding:18px}.settings-page .profile-settings-card>div:first-child h3{font-size:19px}.settings-page .profile-settings-card>div:first-child p{font-size:13px;margin-bottom:18px}.settings-page .profile-settings-form{grid-template-columns:1fr;gap:13px}.settings-page .profile-settings-form label,.settings-page .risk-assessment-fields label{font-size:13px}.settings-page .profile-settings-form input,.settings-page .profile-settings-form select{height:46px;font-size:14px}.settings-page .risk-assessment-fields{padding:16px;grid-template-columns:1fr}.settings-page .risk-assessment-fields h3{font-size:17px}.settings-page .risk-assessment-fields>p,.settings-page .fixed-expenses-editor>header p,.settings-page .fixed-expenses-empty{font-size:12px}.settings-page .fixed-expenses-editor{padding:15px}.settings-page .fixed-expense-row{grid-template-columns:1fr;gap:10px;padding:12px}.settings-page .profile-settings-actions{align-items:stretch;flex-direction:column}.settings-page .profile-settings-actions span{margin-right:0}.settings-page .profile-settings-actions .btn{width:100%}.settings-page>.settings-card>.btn{margin-left:0;width:100%}}
