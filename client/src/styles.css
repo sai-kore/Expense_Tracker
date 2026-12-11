@@ -1143,3 +1143,51 @@
  .savings-goals-panel>.savings-empty-state{min-height:210px}
  .health-missing-factor{align-items:flex-start;flex-direction:column;gap:2px}
 }
+
+
+/* Investment decision support: clear hierarchy, readable details, full-width results. */
+.decision-support-card{padding:24px 26px;border-radius:18px}
+.decision-support-card>.card-heading{align-items:flex-start;gap:20px;padding-bottom:15px;border-bottom:1px solid #eeeaf6}
+.decision-support-card .eyebrow{font-size:12px;letter-spacing:.1em}
+.decision-support-card .card-heading h3{margin:7px 0 5px;font-size:24px;line-height:1.25}
+.decision-support-card .card-heading p{margin:0;color:#5f5a70;font-size:15px;line-height:1.5}
+.decision-support-card .decision-badge{flex:none;padding:8px 13px;font-size:12px;letter-spacing:.05em}
+.decision-support-card .decision-highlights{gap:14px;margin:16px 0}
+.decision-support-card .decision-highlight{gap:6px;padding:16px 17px;border:1px solid #e9e4f5;border-radius:13px;background:#faf9fc}
+.decision-support-card .decision-highlight small{font-size:12px;letter-spacing:.06em}
+.decision-support-card .decision-highlight b{font-size:18px;line-height:1.35}
+.decision-support-card .decision-highlight span{font-size:14px;line-height:1.5;color:#514d61}
+.decision-support-card .decision-factors{gap:11px;margin-top:14px}
+.decision-support-card .decision-factor{padding:14px 16px;border-radius:12px}
+.decision-support-card .decision-factor-head{align-items:flex-start;gap:12px;margin-bottom:7px}
+.decision-support-card .decision-factor-head b{font-size:15px;line-height:1.4}
+.decision-support-card .decision-factor-head span{font-size:14px;line-height:1.4;text-align:right}
+.decision-support-card .decision-factor p{font-size:14px;line-height:1.55;color:#555164}
+.decision-support-card .decision-next-steps{margin-top:14px;padding:15px 17px;border:1px solid #e9e4f5;border-radius:13px;background:#faf9fc}
+.decision-support-card .decision-next-steps>b{font-size:15px;margin-bottom:8px}
+.decision-support-card .decision-next-steps ul{gap:7px;font-size:14px;line-height:1.5;color:#514d61}
+.simulation-result{display:grid;align-items:initial;gap:14px;margin-top:15px;padding:22px 24px}
+.simulation-result>.card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;width:100%;margin:0}
+.simulation-result>.card-heading h3{font-size:20px;line-height:1.35}
+.simulation-result>.card-heading p{margin:4px 0 0;font-size:14px;line-height:1.45;color:#666176}
+.simulation-result-guardrail{flex:none;max-width:260px;padding:8px 11px;border:1px solid #f3dfbd;border-radius:10px;background:#fff8ea;color:#95540a;font-size:13px;line-height:1.35;text-align:center}
+.simulation-result>.table-scroll{width:100%;min-width:0;margin:0;overflow:auto;border:1px solid #eeeaf6;border-radius:12px}
+.simulation-result .simulation-outcomes-table{width:100%;min-width:720px;margin:0;border-collapse:collapse}
+.simulation-result .simulation-outcomes-table th{padding:13px 15px;background:#faf9fc;color:#565166;font-size:14px;text-align:left;white-space:nowrap}
+.simulation-result .simulation-outcomes-table td{padding:14px 15px;border-bottom:1px solid #f0edf6;font-size:15px;white-space:nowrap}
+.simulation-result .simulation-outcomes-table tbody tr:last-child td{border-bottom:0}
+.simulation-result .simulation-outcomes-table tbody tr[aria-selected="true"]{background:#f8f6ff}
+.simulation-result>.projection-caption{width:100%;margin:0;font-size:14px;line-height:1.5;color:#5e596f}
+@media(max-width:760px){
+ .decision-support-card{padding:18px 16px}
+ .decision-support-card>.card-heading{flex-direction:column;gap:10px}
+ .decision-support-card .decision-badge{align-self:flex-start}
+ .decision-support-card .decision-highlights,.decision-support-card .decision-factors{grid-template-columns:1fr}
+ .decision-support-card .decision-factor-head{flex-direction:column;gap:3px}
+ .decision-support-card .decision-factor-head span{text-align:left}
+ .simulation-result{padding:17px 14px}
+ .simulation-result>.card-heading{flex-direction:column;gap:10px}
+ .simulation-result-guardrail{max-width:none}
+ .simulation-result>.card-heading h3{font-size:18px}
+ .simulation-result .simulation-outcomes-table{min-width:690px}
+}
