@@ -288,12 +288,12 @@ export default function SavingsScreen() {
         <div className="daily-limit-rule"><label htmlFor="weekly-contribution-amount">Weekly contribution amount<input id="weekly-contribution-amount" type="number" min="0.01" step="0.01" value={weeklyContributionAmount} onChange={event => setWeeklyContributionAmount(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveWeeklyContributionAmount}>Save amount</button></div>
         <p className="data-note">Enabled weekly contributions are attempted once per local Monday–Sunday week and checked against available cash after essential bills and risk reserves, goal balance, and the daily and monthly automation limits. Savings rules only earmark money; they do not transfer funds.</p>
       </Box>
-      <Box>
+      <Box className="roundup-card">
         <h3>Round-Up Simulation</h3>
-        <div className="roundup-demo"><label>Purchase amount<input aria-label="Purchase amount for round-up simulation" type="number" min="0" step="1" value={purchaseValue} onChange={event => setPurchaseValue(event.target.value)}/></label><ArrowRight/><b>{cash(roundedPurchase)}</b></div>
-        <div className="roundup-save"><Coins/> {cash(roundSaving)} could be earmarked in this simulation</div>
-        <p>Illustration assumes 90 similar transactions{rules ? ` using your ₹${roundStep} round-up rule` : ' with a ₹10 round-up step'}.</p>
-        <strong className="roundup-estimate">{cash(monthlyRoundEstimate)}</strong>
+        <div className="roundup-demo"><label>Purchase amount<input aria-label="Purchase amount for round-up simulation" type="number" min="0" step="1" value={purchaseValue} onChange={event => setPurchaseValue(event.target.value)}/></label><div className="roundup-rounded"><ArrowRight/><span>Rounded to</span><b>{cash(roundedPurchase)}</b></div></div>
+        <div className="roundup-save"><Coins/><span><small>Potential savings per purchase</small><b>{cash(roundSaving)}</b></span></div>
+        <p>Based on 90 similar purchases{rules ? ` with your ₹${roundStep} round-up rule.` : ' with a ₹10 round-up step.'}</p>
+        <div className="roundup-estimate"><span>Estimated savings across 90 purchases</span><b>{cash(monthlyRoundEstimate)}</b></div>
       </Box>
     </div>
     <div className="screen-grid savings-lower">
