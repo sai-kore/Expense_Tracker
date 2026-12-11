@@ -1191,3 +1191,47 @@
  .simulation-result>.card-heading h3{font-size:18px}
  .simulation-result .simulation-outcomes-table{min-width:690px}
 }
+
+
+/* Emergency planning layout and readable simulation results. */
+.emergency-page .emergency-grid{align-items:stretch}
+.emergency-page .emergency-breakdown{display:flex;flex-direction:column}
+.emergency-page .emergency-breakdown .runway-callout{margin-top:auto;padding:13px 14px}
+.emergency-page .emergency-assumption-fields{row-gap:4px}
+.emergency-page .emergency-assumption-fields label{font-size:14px;line-height:1.4}
+.emergency-page .emergency-assumption-fields label>span{font-size:14px}
+.emergency-page .emergency-assumption-fields input:not([type=range]),.emergency-page .emergency-assumption-fields select{min-height:46px}
+.emergency-page .simulation-result.emergency-simulation-result{padding:23px 24px;border-radius:18px}
+.emergency-page .simulation-result-heading{align-items:flex-start;gap:16px;margin-bottom:4px}
+.emergency-page .simulation-result-heading .eyebrow{font-size:12px;letter-spacing:.1em}
+.emergency-page .simulation-result-heading h3{margin:5px 0;font-size:23px;line-height:1.3}
+.emergency-page .simulation-result-heading p{font-size:14px;line-height:1.5;color:#5f5a70}
+.emergency-page .simulation-result-heading .sim-badge{flex:none;padding:7px 11px;font-size:12px}
+.emergency-page .simulation-highlights{gap:12px;margin:15px 0 17px}
+.emergency-page .simulation-highlights>div{gap:7px;padding:14px 15px;border-radius:12px}
+.emergency-page .simulation-highlights small{font-size:13px;line-height:1.4}
+.emergency-page .simulation-highlights b{font-size:17px;line-height:1.4}
+.emergency-page .simulation-result-grid{gap:14px}
+.emergency-page .simulation-result-column{gap:14px}
+.emergency-page .simulation-result-section{padding:16px;border-radius:13px}
+.emergency-page .simulation-result-section h4{margin-bottom:11px;font-size:16px}
+.emergency-page .simulation-result-values{gap:10px}
+.emergency-page .simulation-result-values>div{gap:6px;padding:11px 12px;border-radius:10px}
+.emergency-page .simulation-result-values span{font-size:13px;line-height:1.45}
+.emergency-page .simulation-result-values b{font-size:15px;line-height:1.4}
+.emergency-page .simulation-recommendations{margin-top:13px;padding-top:12px}
+.emergency-page .simulation-recommendations>b{font-size:14px}
+.emergency-page .simulation-recommendations ul{gap:7px;margin-top:7px;font-size:14px;line-height:1.5}
+@media(max-width:680px){
+ .emergency-page .emergency-grid{align-items:stretch}
+ .emergency-page .simulation-result.emergency-simulation-result{padding:18px 14px}
+ .emergency-page .simulation-result-heading{flex-direction:column}
+ .emergency-page .simulation-highlights{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .emergency-page .simulation-highlights>div{padding:11px}
+ .emergency-page .simulation-highlights small{font-size:12px}
+ .emergency-page .simulation-highlights b{font-size:15px}
+ .emergency-page .simulation-result-section{padding:13px}
+ .emergency-page .simulation-result-values span{font-size:12px}
+ .emergency-page .simulation-result-values b{font-size:14px}
+ .emergency-page .simulation-recommendations ul{font-size:13px}
+}
