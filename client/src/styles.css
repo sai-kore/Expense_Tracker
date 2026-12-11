@@ -159,7 +159,7 @@
 .screen-modal .modal-head h3{font:700 26px var(--heading);letter-spacing:-.035em}
 .screen-modal .modal-subtitle{font:400 15px/1.45 var(--font);color:#55526b}
 .screen-modal .modal-form{gap:13px}
-.screen-modal .modal-form label{font:600 14px var(--font);color:#151827}
+.screen-modal .modal-form label{font:600 14px var(--font);color:#151827;align-content:start}
 .screen-modal .modal-form input,.screen-modal .modal-form select{height:48px;border:1px solid #cfc3ff;border-radius:12px;background:#fff;padding:0 13px;color:#34364a;font:400 14px var(--font)}
 .screen-modal .modal-form input:focus,.screen-modal .modal-form select:focus{border-color:#4935c6;box-shadow:0 0 0 3px #4935c61a;outline:0}
 .screen-modal .modal-actions{display:flex;justify-content:space-between;gap:12px;margin-top:8px}
