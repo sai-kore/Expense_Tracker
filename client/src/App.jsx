@@ -1,6 +1,6 @@
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {Link,NavLink,Navigate,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
-import {Activity,ArrowDownLeft,ArrowRight,ArrowUpRight,Banknote,BarChart3,Bell,BookOpen,BriefcaseBusiness,CalendarDays,Check,CheckCircle2,ChevronDown,ChevronLeft,ChevronRight,CircleHelp,Clock3,CloudUpload,Coins,CreditCard,Download,Ellipsis,Eye,EyeOff,FileText,Filter,Flag,Github,HeartPulse,Home,Info,Landmark,Layers,LayoutDashboard,LifeBuoy,Lightbulb,Linkedin,LockKeyhole,LogOut,Mail,Menu,MoreHorizontal,PiggyBank,Plus,Search,Settings,Shield,ShieldAlert,Sparkles,Target,TrendingDown,TrendingUp,Wallet,WifiOff,X} from 'lucide-react';
+import {Activity,ArrowDownLeft,ArrowRight,ArrowUpRight,Banknote,BarChart3,Bell,BookOpen,BriefcaseBusiness,CalendarDays,Check,CheckCircle2,ChevronDown,ChevronLeft,ChevronRight,CircleHelp,Clock3,CloudUpload,Coins,CreditCard,Download,Ellipsis,Eye,EyeOff,FileText,Filter,Flag,Github,HeartPulse,Home,Info,Landmark,Layers,LayoutDashboard,LifeBuoy,Lightbulb,Linkedin,LockKeyhole,LogOut,Mail,Menu,MoreHorizontal,Moon,PiggyBank,Plus,Search,Settings,Shield,ShieldAlert,Sparkles,Sun,Target,TrendingDown,TrendingUp,Wallet,WifiOff,X} from 'lucide-react';
 import {Area,AreaChart,Bar,BarChart,CartesianGrid,Cell,Line,LineChart,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {api,ApiError} from './services/api.js';
 import {demoBreakdown,demoSummary,demoTransactions,demoTrend,categories} from './data/demo.js';
@@ -14,7 +14,7 @@ import {TimezoneProvider,TimezoneUpdateContext,useTimezone} from './TimezoneCont
 import {calendarDate,currentCalendarDate,currentCalendarMonth,DEFAULT_TIMEZONE} from './utils/calendar.js';
 import {healthRatingLabel,healthRatingMessage} from './utils/health.js';
 
-const AuthContext=createContext(null); const useAuth=()=>useContext(AuthContext);
+const AuthContext=createContext(null); const useAuth=()=>useContext(AuthContext); const ThemeContext=createContext(null);
 const DEMO_EMAIL='demo@smartfintech.app'; const DEMO_PASSWORD='student123';
 const money=(v)=>v==null?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(Number(v)||0);
 const monthNow=(timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||DEFAULT_TIMEZONE)=>currentCalendarMonth(timezone); const titleCase=(s='')=>s.replace(/[_-]/g,' ').replace(/\b\w/g,m=>m.toUpperCase());
@@ -24,7 +24,7 @@ function Button({children,variant='primary',className='',...props}){return <butt
 function PageTitle({eyebrow,title,description,action}){return <div className="page-title"><div>{eyebrow&&<div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description&&<p>{description}</p>}</div>{action}</div>}
 function AlertBox({children,onClose}){return <div className="alert-box"><Info size={18}/><span>{children}</span>{onClose&&<button aria-label="Dismiss" onClick={onClose}><X size={17}/></button>}</div>}
 function Modal({title,children,onClose}){return <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&onClose()}><section className="modal"><div className="modal-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={20}/></button></div>{children}</section></div>}
-function PublicNav({active}){const[open,setOpen]=useState(false);return <header className="public-nav"><div className="nav-inner"><Logo/><button className="mobile-menu icon-btn" onClick={()=>setOpen(!open)} aria-label="Toggle navigation">{open?<X/>:<Menu/>}</button><nav className={open?'nav-links open':'nav-links'}>{[['Home','/'],['Features','/features'],['How it Works','/how-it-works'],['About','/about']].map(([label,url])=><NavLink key={url} end={url==='/'} to={url} onClick={()=>setOpen(false)}>{label}</NavLink>)}</nav><div className="nav-actions"><Link className="btn btn-outline btn-sm" to="/login">Log In</Link><Link className="btn btn-primary btn-sm" to="/register">Get Started <ArrowRight size={15}/></Link></div></div></header>}
+function PublicNav({active}){const[open,setOpen]=useState(false);const{darkMode,setDarkMode}=useContext(ThemeContext);return <header className="public-nav"><div className="nav-inner"><Logo/><button className="mobile-menu icon-btn" onClick={()=>setOpen(!open)} aria-label="Toggle navigation">{open?<X/>:<Menu/>}</button><nav className={open?'nav-links open':'nav-links'}>{[['Home','/'],['Features','/features'],['How it Works','/how-it-works'],['About','/about']].map(([label,url])=><NavLink key={url} end={url==='/'} to={url} onClick={()=>setOpen(false)}>{label}</NavLink>)}</nav><div className="nav-actions"><button type="button" className="public-theme-toggle" aria-label={darkMode?'Switch to light mode':'Switch to dark mode'} aria-pressed={darkMode} onClick={()=>setDarkMode(value=>!value)}>{darkMode?<Sun size={18}/>:<Moon size={18}/>}</button><Link className="btn btn-outline btn-sm" to="/login">Log In</Link><Link className="btn btn-primary btn-sm" to="/register">Get Started <ArrowRight size={15}/></Link></div></div></header>}
 function Footer(){return <footer className="footer"><div className="footer-main"><div className="footer-brand"><Logo/><p>Helping students make sense of every rupee.</p></div><div><b>Explore</b><Link to="/features">Features</Link><Link to="/how-it-works">How it works</Link><Link to="/about">About us</Link></div><div><b>Get in touch</b><Link to="/contact">Contact</Link><Link to="/contact">Student support</Link></div><div className="footer-note">Built for student life <span>✦</span><small>Educational tools only. Investment projections are estimates, not guarantees.</small></div></div><div className="footer-bottom"><span>© 2026 Smart FinTech</span><span>Made for students, with care.</span></div></footer>}
 function PublicLayout({children,active}){return <><PublicNav active={active}/>{children}<Footer/></>}
 function HeroPreview(){return <div className="hero-art"><img src="/brand/hero-dashboard-258f55.png" alt="Smart FinTech student dashboard preview"/><div className="float-pill"><span className="pill-icon"><TrendingUp size={17}/></span><span><small>Monthly savings</small><b>₹2,400 <em>+12%</em></b></span></div><div className="float-balance"><span className="balance-dot"/> Looking good <b>78 health score</b></div></div>}
@@ -68,6 +68,7 @@ function AuthPage({mode}){const isRegister=mode==='register';const[showPass,setS
 
 const appNav=[['Dashboard','/app',Home],['Expenses','/app/transactions',CreditCard],['Budget','/app/budgets',Layers],['Cash Flow','/app/cash-flow',TrendingUp],['Savings','/app/savings',PiggyBank],['Investments','/app/investments',TrendingUp],['Smart Tools','/app/tools',Sparkles],['Health Score','/app/health',HeartPulse],['Emergency Mode','/app/emergency',ShieldAlert]];
 function AppShell({children}) {
+  const {darkMode,setDarkMode}=useContext(ThemeContext);
   const [sidebar, setSidebar] = useState(false);
   const [alerts, setAlerts] = useState([]);
   const [userMenu, setUserMenu] = useState(false);
@@ -121,7 +122,7 @@ function AppShell({children}) {
   }
   const initials = (user?.name || user?.fullName || 'ST').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
   const unread = alerts.filter(alert => !alert.readAt && !alert.isRead).length;
-  return <div className={`app-shell ${location.pathname === '/app' ? 'dashboard-shell' : ''}`}>
+  return <div className={`app-shell ${darkMode ? 'theme-dark' : ''} ${location.pathname === '/app' ? 'dashboard-shell' : ''}`}>
     <aside ref={sidebarRef} id="student-navigation" className={`sidebar ${sidebar ? 'sidebar-open' : ''}`} role={sidebar ? 'dialog' : undefined} aria-modal={sidebar ? 'true' : undefined} aria-label={sidebar ? 'Student navigation' : undefined}>
       <div className="sidebar-brand"><Logo/><button className="icon-btn sidebar-close" onClick={() => setSidebar(false)} aria-label="Close navigation"><X/></button></div>
       <nav className="side-nav" aria-label="Student workspace">
@@ -139,6 +140,7 @@ function AppShell({children}) {
         <WorkspaceSearch/>
         <div className="top-actions">
           <span className="demo-indicator"><i/>{user?.isDemo ? 'Sample data' : user ? 'Signed in' : 'Sample data'}</span>
+          <button type="button" className="top-theme-toggle" aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={darkMode} onClick={()=>setDarkMode(value=>!value)}>{darkMode?<Sun size={18}/>:<Moon size={18}/>}</button>
           <button className="icon-btn notification-btn" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} onClick={() => navigate('/app/alerts')}><Bell size={20}/>{unread > 0 && <i/>}</button>
           <button type="button" className="top-profile" aria-expanded={userMenu} onClick={() => setUserMenu(value => !value)}>
             <span className="top-avatar">{initials}</span><span className="top-profile-copy"><b>{user?.name || user?.fullName || 'Student account'}</b><small>Student</small></span><ChevronDown size={18}/>
@@ -358,6 +360,7 @@ function Onboarding(){
 }
 function SettingsPage(){
  const{user,setUser}=useAuth();
+ const{darkMode,setDarkMode}=useContext(ThemeContext);
  const updateTimezone=useContext(TimezoneUpdateContext);
  const[message,setMessage]=useState(''),[profileStatus,setProfileStatus]=useState(''),[saving,setSaving]=useState(false),[profileLoading,setProfileLoading]=useState(true),[profileLoaded,setProfileLoaded]=useState(false);
  const[profile,setProfile]=useState({monthlyAllowance:'',monthlyStipend:'',monthlyOtherIncome:'',openingBalance:'',openingBalanceAsOf:'',savingsTarget:'',riskTolerance:'moderate',riskAssessment:{incomeRegularity:'variable',monthlyEssentialExpenses:'',existingSavings:'',investmentHorizonMonths:'36',lossComfort:'moderate'},timezone:'Asia/Kolkata',fixedExpenses:[]});
@@ -401,6 +404,6 @@ function SettingsPage(){
 function AppRoutes(){const {user}=useAuth();return <TimezoneProvider><AppShell><Routes><Route index element={<DashboardScreen name={user?.name||user?.fullName||'Student'}/>}/><Route path="transactions" element={<ExpensesScreen/>}/><Route path="expenses" element={<ExpensesScreen/>}/><Route path="budgets" element={<BudgetScreen/>}/><Route path="budget" element={<BudgetScreen/>}/><Route path="cash-flow" element={<CashFlowScreen/>}/><Route path="savings" element={<SavingsScreen/>}/><Route path="tools" element={<StudentToolsScreen/>}/><Route path="investments" element={<InvestmentsPage/>}/><Route path="health" element={<HealthPage/>}/><Route path="emergency" element={<EmergencyPage/>}/><Route path="alerts" element={<AlertsPage/>}/><Route path="settings" element={<SettingsPage/>}/><Route path="*" element={<Navigate to="/app" replace/>}/></Routes></AppShell></TimezoneProvider>}
 function AuthProvider({children}){const[user,setUser]=useState(()=>{try{return JSON.parse(sessionStorage.getItem('smartfin_demo_user'))}catch{return null}}),[checked,setChecked]=useState(false);useEffect(()=>{if(user?.isDemo){setChecked(true);return;}api.me().then(v=>setUser(current=>current?.isDemo?current:(v?.user||v||null))).catch(()=>{}).finally(()=>setChecked(true))},[]);return <AuthContext.Provider value={{user,setUser,checked}}>{children}</AuthContext.Provider>}
 function LandingRoute(){const{user,checked}=useAuth();return checked&&user?<Navigate to="/app" replace/>:<Landing/>}
-export default function App(){return <AuthProvider><Routes><Route path="/" element={<LandingRoute/>}/><Route path="/features" element={<Features/>}/><Route path="/about" element={<About/>}/><Route path="/how-it-works" element={<HowItWorks/>}/><Route path="/contact" element={<Contact/>}/><Route path="/login" element={<AuthPage mode="login"/>}/><Route path="/register" element={<AuthPage mode="register"/>}/><Route path="/onboarding" element={<Onboarding/>}/><Route path="/app/*" element={<AppRoutes/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes></AuthProvider>}
+export default function App(){const[darkMode,setDarkMode]=useState(()=>{try{return localStorage.getItem('smartfin_theme')==='dark'}catch{return false}});useEffect(()=>{try{localStorage.setItem('smartfin_theme',darkMode?'dark':'light')}catch{}},[darkMode]);useEffect(()=>{const sync=event=>{if(event.key==='smartfin_theme')setDarkMode(event.newValue==='dark')};window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync)},[]);return <ThemeContext.Provider value={{darkMode,setDarkMode}}><div className={`site-theme ${darkMode?'theme-dark':''}`}><AuthProvider><Routes><Route path="/" element={<LandingRoute/>}/><Route path="/features" element={<Features/>}/><Route path="/about" element={<About/>}/><Route path="/how-it-works" element={<HowItWorks/>}/><Route path="/contact" element={<Contact/>}/><Route path="/login" element={<AuthPage mode="login"/>}/><Route path="/register" element={<AuthPage mode="register"/>}/><Route path="/onboarding" element={<Onboarding/>}/><Route path="/app/*" element={<AppRoutes/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes></AuthProvider></div></ThemeContext.Provider>}
 
 

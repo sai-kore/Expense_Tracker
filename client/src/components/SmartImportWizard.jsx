@@ -243,8 +243,8 @@ export default function SmartImportWizard({ onImportComplete }) {
                 fontSize: 12,
                 fontWeight: active ? 700 : 500,
                 border: active ? '1px solid #4935c6' : '1px solid var(--border)',
-                background: active ? '#4935c6' : completed ? '#ede9fe' : '#fff',
-                color: active ? '#fff' : completed ? '#4935c6' : 'var(--muted)',
+                background: active ? 'var(--purple)' : 'var(--light)',
+                color: active ? '#fff' : 'var(--body)',
                 cursor: disabled ? 'default' : 'pointer',
               }}
             >
@@ -273,7 +273,7 @@ export default function SmartImportWizard({ onImportComplete }) {
             borderRadius: 12,
             padding: '28px 20px',
             textAlign: 'center',
-            background: '#faf9ff',
+            background: 'var(--light)',
           }}
         >
           <p style={{ margin: '0 0 8px', fontWeight: 650, fontSize: 14 }}>
