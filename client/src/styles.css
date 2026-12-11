@@ -693,7 +693,7 @@
 }
 
 /* Shimmer placeholders for data-backed tabs */
-.page-loading-skeleton{display:grid;grid-template-rows:auto minmax(0,1fr);gap:16px;margin:0 0 18px;min-height:max(620px,calc(100vh - 150px));--skeleton-base:#eeeaf7;--skeleton-highlight:#fbfaff}
+.page-loading-skeleton{display:grid;grid-template-rows:auto minmax(0,1fr);gap:16px;margin:0 0 18px;min-height:min(620px,max(320px,calc(100vh - 260px)));--skeleton-base:#eeeaf7;--skeleton-highlight:#fbfaff}
 .page-skeleton-placeholder{display:block;flex:none;border-radius:7px;background:linear-gradient(100deg,var(--skeleton-base) 20%,var(--skeleton-highlight) 38%,var(--skeleton-base) 58%);background-size:220% 100%;animation:page-skeleton-shimmer 1.35s ease-in-out infinite}
 .page-skeleton-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .page-skeleton-stat{display:grid;align-content:start;gap:12px;min-height:118px;padding:16px;border:1px solid #ebe7f5;border-radius:14px;background:#fff}
@@ -708,7 +708,7 @@
 @keyframes page-skeleton-shimmer{to{background-position-x:-220%}}
 @media(prefers-reduced-motion:reduce){.page-skeleton-placeholder{animation:none;background:var(--skeleton-base)}}
 @media(max-width:900px){.page-skeleton-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:680px){.page-loading-skeleton{grid-template-rows:auto minmax(0,1fr);gap:10px;min-height:max(680px,calc(100vh - 145px))}.page-skeleton-stats{gap:8px}.page-skeleton-stat{min-height:100px;padding:12px}.page-skeleton-panels{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(220px,1fr));gap:10px}.page-skeleton-panel{padding:14px}.page-skeleton-chart .chart-shape{min-height:140px}.page-loading-skeleton-list .page-skeleton-list{padding:6px 12px}}
+@media(max-width:680px){.page-loading-skeleton{grid-template-rows:auto minmax(0,1fr);gap:10px;min-height:min(560px,max(320px,calc(100vh - 300px)))}.page-skeleton-stats{gap:8px}.page-skeleton-stat{min-height:100px;padding:12px}.page-skeleton-panels{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(220px,1fr));gap:10px}.page-skeleton-panel{padding:14px}.page-skeleton-chart .chart-shape{min-height:140px}.page-loading-skeleton-list .page-skeleton-list{padding:6px 12px}}
 
 /* Keep chart summaries outside their plot area and within their cards. */
 .utilization-wrap .budget-utilization-chart>div:last-child{width:100%;padding:0 10px;text-align:center}
