@@ -1110,3 +1110,6 @@
  .expense-screen .insight-cat-head{font-size:14px}
  .expense-screen .insight-cat-bar-row{font-size:13px}
 }
+
+.utilization-side .utilization-no-budget{display:block;margin:0;padding:7px 0;border:0;color:#6e6c81;font-size:12px;line-height:1.45}
+.utilization-wrap .budget-utilization-chart>div:last-child small{max-width:95px;font-size:12px;line-height:1.25}
