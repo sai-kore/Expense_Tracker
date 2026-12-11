@@ -1,6 +1,6 @@
-import React,{useContext,useEffect,useMemo,useState} from 'react';
+import React,{useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {useLocation} from 'react-router-dom';
-import {Activity,ArrowDownLeft,ArrowDownRight,ArrowRight,ArrowUpRight,AlertTriangle,Bus,CalendarDays,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,CloudUpload,Coins,FileText,GraduationCap,Hourglass,Info,Layers,Lightbulb,MoreHorizontal,PiggyBank,Plus,Search,Settings,Shield,ShieldAlert,ShoppingCart,Target,TrendingDown,TrendingUp,Utensils,Wallet,X,Zap} from 'lucide-react';
+import {Activity,ArrowDownLeft,ArrowDownRight,ArrowRight,ArrowUpRight,AlertTriangle,Bus,CalendarDays,Check,CheckCircle2,ChevronDown,ChevronLeft,ChevronRight,Clock3,CloudUpload,Coins,FileText,GraduationCap,Hourglass,Info,Layers,Lightbulb,MoreHorizontal,PiggyBank,Plus,Search,Settings,Shield,ShieldAlert,ShoppingCart,Target,TrendingDown,TrendingUp,Utensils,Wallet,X,Zap} from 'lucide-react';
 import {Area,AreaChart,Bar,BarChart,CartesianGrid,Cell,Line,LineChart,Pie,PieChart,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {api} from './services/api.js';
 import PageSkeleton from './components/PageSkeleton.jsx';
@@ -84,6 +84,23 @@ function MerchantBadge({description=''}){
 
 function transactionDate(value,timezone){const dateValue=calendarDate(value,timezone);if(!dateValue)return 'Recent';const [year,monthNumber,day]=dateValue.split('-').map(Number),date=Date.UTC(year,monthNumber-1,day),todayDate=calendarDate(today(timezone),timezone),[todayYear,todayMonth,todayDay]=todayDate.split('-').map(Number),days=Math.round((Date.UTC(todayYear,todayMonth-1,todayDay)-date)/86400000);if(days===0)return 'Today';if(days===1)return 'Yesterday';return new Date(date).toLocaleDateString('en-IN',{month:'short',day:'numeric',timeZone:'UTC'});}
 
+function DashboardMonthPicker({value,onChange,timezone}){
+ const [open,setOpen]=useState(false);
+ const [year,setYear]=useState(()=>Number(value.slice(0,4))||Number(month(timezone).slice(0,4)));
+ const pickerRef=useRef(null);
+ const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+ const current=month(timezone);
+ const [selectedYear,selectedMonthNumber]=value.split('-').map(Number);
+ useEffect(()=>setYear(Number(value.slice(0,4))||Number(current.slice(0,4))),[value,current]);
+ useEffect(()=>{if(!open)return;const closeOutside=event=>{if(!pickerRef.current?.contains(event.target))setOpen(false)};const closeEscape=event=>{if(event.key==='Escape')setOpen(false)};document.addEventListener('mousedown',closeOutside);document.addEventListener('keydown',closeEscape);return()=>{document.removeEventListener('mousedown',closeOutside);document.removeEventListener('keydown',closeEscape)}},[open]);
+ const label=value?new Date(`${value}-01T12:00:00`).toLocaleDateString('en-US',{month:'short',year:'numeric'}):'Choose month';
+ function chooseMonth(index){onChange(`${year}-${String(index+1).padStart(2,'0')}`);setOpen(false)}
+ return <div className="dashboard-month-picker" ref={pickerRef}>
+  <button type="button" className="dashboard-month" aria-label={`Selected dashboard month: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(currentOpen=>!currentOpen)}><CalendarDays size={17}/><span>{label}</span><ChevronDown size={16} className={open?'is-open':''}/></button>
+  {open&&<div className="dashboard-month-popover" role="dialog" aria-label="Choose dashboard month"><div className="dashboard-month-popover-head"><div><small>VIEW DASHBOARD</small><b>Select a month</b></div><span className="dashboard-calendar-mark"><CalendarDays size={17}/></span></div><div className="dashboard-month-year"><button type="button" aria-label="Previous year" onClick={()=>setYear(y=>y-1)}><ChevronLeft size={18}/></button><strong>{year}</strong><button type="button" aria-label="Next year" onClick={()=>setYear(y=>y+1)}><ChevronRight size={18}/></button></div><div className="dashboard-month-grid">{months.map((name,index)=>{const monthValue=`${year}-${String(index+1).padStart(2,'0')}`,isSelected=year===selectedYear&&index+1===selectedMonthNumber,isCurrent=monthValue===current;return <button type="button" key={name} className={`${isSelected?'selected ':''}${isCurrent?'current':''}`} aria-pressed={isSelected} onClick={()=>chooseMonth(index)}>{name.slice(0,3)}{isCurrent&&<i aria-label="Current month"/>}</button>})}</div><div className="dashboard-month-popover-foot"><span><i/> Current month</span><span>Choose any month</span></div></div>}
+ </div>;
+}
+
 export function DashboardScreen({name='Pranoy'}){
  const timezone=useContext(TimezoneContext);
  const demoWorkspace=Boolean(window.sessionStorage.getItem('smartfin_demo_user'));
@@ -103,7 +120,7 @@ export function DashboardScreen({name='Pranoy'}){
   const topInsight=insightsData?.insights?.[0];
   const closeHealthInfo=()=>setHealthInfoOpen(false);
   const handleHealthInfoKeyDown=event=>{if(event.key==='Escape')closeHealthInfo()};
-  return <div className="dashboard-screen"><Heading title={`Hello, ${name.split(' ')[0]} 👋`} description="Here’s your financial overview for this month." action={<label className="month-picker dashboard-month"><CalendarDays size={16}/><span>{new Date(`${selectedMonth}-01T12:00:00`).toLocaleDateString('en-US',{month:'short',year:'numeric'})}</span><ChevronDown size={16}/><input aria-label="Choose dashboard month" type="month" value={selectedMonth} onChange={event=>setSelectedMonth(event.target.value)}/></label>}/>{error&&<div className="alert-box" role="alert"><Info size={16}/>{error}</div>}
+  return <div className="dashboard-screen"><Heading title={`Hello, ${name.split(' ')[0]} 👋`} description="Here’s your financial overview for this month." action={<DashboardMonthPicker value={selectedMonth} onChange={setSelectedMonth} timezone={timezone}/>}/>{error&&<div className="alert-box" role="alert"><Info size={16}/>{error}</div>}
    {loading&&!demoWorkspace?<DashboardSkeleton/>:<>
    <div className="screen-stats dashboard-stats four"><Stat className="stat-balance" icon={<Wallet/>} label="Available Balance" value={balance==null?'—':cash(balance)} note={demoWorkspace?<><b className="metric-change positive">↑ +6.8%</b> vs last month</>:'Cash available'}/><Stat className="stat-budget" icon={<Layers/>} label="Monthly Budget" value={budget?cash(budget):'—'} note={budget&&spend!=null?`${Math.round(spend/Math.max(1,budget)*100)}% used`:budget?'Expense data unavailable':'No budget set'} progress={budget&&spend!=null?spend/Math.max(1,budget)*100:null}/><Stat className="stat-expenses" icon={<ArrowDownRight/>} label="Total Expenses" value={spend==null?'—':cash(spend)} note={paceDelta!=null?<><b className={`metric-change ${paceDelta<=0?'positive':'negative'}`}>{paceDelta<=0?'↓':'↑'} {paceDelta>=0?'+':''}{paceDelta}%</b> vs last month</>:demoWorkspace?<><b className="metric-change negative">↑ +8.2%</b> vs last month</>:'Recorded this month'}/><Stat className="stat-savings" icon={<PiggyBank/>} label="Total Savings" value={saved==null?'—':cash(saved)} note={demoWorkspace?<><b className="metric-change positive">↑ +12.5%</b> vs last month</>:'Virtual savings balance'}/></div>
    <div className="screen-grid dashboard-middle">
