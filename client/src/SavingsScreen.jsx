@@ -264,6 +264,7 @@ export default function SavingsScreen() {
       <Stat icon={<Activity/>} label="Goal Progress" value={goalProgress == null ? '—' : `${goalProgress}%`} note={overfundedAmount ? `${cash(overfundedAmount)} overfunded` : 'Across all goals'}/>
     </div>
     <div className="screen-grid savings-main">
+      <div className="savings-left-column">
       <Box className="savings-goals-panel">
         <div className="box-head"><h3>Savings Goals</h3><button className="text-link" onClick={() => setModal(true)}>Add goal +</button></div>
         {loading && !goalsLoaded ? <div className="screen-empty compact">Loading goals…</div>
@@ -279,6 +280,14 @@ export default function SavingsScreen() {
               </div>;
             }) : <div className="savings-empty-state empty-state-card"><span className="empty-state-icon"><Target/></span><b>No savings goals yet</b><p>Choose a goal to give your savings a clear target and track your progress.</p><button type="button" className="btn btn-outline" onClick={() => setModal(true)}>Create your first goal</button></div>}
       </Box>
+      <Box className="roundup-card">
+        <h3>Round-Up Simulation</h3>
+        <div className="roundup-demo"><label>Purchase amount<input aria-label="Purchase amount for round-up simulation" type="number" min="0" step="1" value={purchaseValue} onChange={event => setPurchaseValue(event.target.value)}/></label><div className="roundup-rounded"><ArrowRight/><span>Rounded to</span><b>{cash(roundedPurchase)}</b></div></div>
+        <div className="roundup-save"><Coins/><span><small>Potential savings per purchase</small><b>{cash(roundSaving)}</b></span></div>
+        <p>Based on 90 similar purchases{rules ? ` with your ₹${roundStep} round-up rule.` : ' with a ₹10 round-up step.'}</p>
+        <div className="roundup-estimate"><span>Estimated savings across 90 purchases</span><b>{cash(monthlyRoundEstimate)}</b></div>
+      </Box>
+      </div>
       <Box id="savings-rules">
         <h3>Automated Micro-Savings</h3>
         {[['roundUpEnabled', 'Round-Up Savings', 'Save spare change from each spend'], ['lowSpendStreakEnabled', 'Low-Spending Streak', 'Celebrate careful spending'], ['weeklyContributionEnabled', 'Weekly Contribution', 'Automatically earmark a fixed amount once each week']].map(([key, label, description]) =>
@@ -287,13 +296,6 @@ export default function SavingsScreen() {
         <div className="daily-limit-rule"><label htmlFor="monthly-saving-limit">Monthly savings limit<input id="monthly-saving-limit" type="number" min="0" step="1" value={monthlyLimit} onChange={event => setMonthlyLimit(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveMonthlyLimit}>Save monthly</button></div>
         <div className="daily-limit-rule"><label htmlFor="weekly-contribution-amount">Weekly contribution amount<input id="weekly-contribution-amount" type="number" min="0.01" step="0.01" value={weeklyContributionAmount} onChange={event => setWeeklyContributionAmount(event.target.value)} disabled={!rules}/></label><button type="button" className="btn btn-outline btn-sm" disabled={!rules} onClick={saveWeeklyContributionAmount}>Save amount</button></div>
         <p className="data-note">Enabled weekly contributions are attempted once per local Monday–Sunday week and checked against available cash after essential bills and risk reserves, goal balance, and the daily and monthly automation limits. Savings rules only earmark money; they do not transfer funds.</p>
-      </Box>
-      <Box className="roundup-card">
-        <h3>Round-Up Simulation</h3>
-        <div className="roundup-demo"><label>Purchase amount<input aria-label="Purchase amount for round-up simulation" type="number" min="0" step="1" value={purchaseValue} onChange={event => setPurchaseValue(event.target.value)}/></label><div className="roundup-rounded"><ArrowRight/><span>Rounded to</span><b>{cash(roundedPurchase)}</b></div></div>
-        <div className="roundup-save"><Coins/><span><small>Potential savings per purchase</small><b>{cash(roundSaving)}</b></span></div>
-        <p>Based on 90 similar purchases{rules ? ` with your ₹${roundStep} round-up rule.` : ' with a ₹10 round-up step.'}</p>
-        <div className="roundup-estimate"><span>Estimated savings across 90 purchases</span><b>{cash(monthlyRoundEstimate)}</b></div>
       </Box>
     </div>
     <div className="screen-grid savings-lower">
