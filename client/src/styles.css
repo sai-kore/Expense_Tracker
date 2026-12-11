@@ -1495,3 +1495,15 @@
 .theme-dark .app-shell .sidebar .side-nav a.active svg,.theme-dark .app-shell .sidebar .side-nav a:hover svg,.theme-dark .app-shell .sidebar .side-nav a:focus-visible svg{background:#5945d2!important;color:#fff!important}
 .theme-dark .app-shell .sidebar .sidebar-bottom svg{color:#d4caff!important;opacity:1!important}
 .theme-dark .recharts-tooltip-cursor{fill:rgba(135,112,224,.14)!important;stroke:transparent!important}
+.founder-links .founder-social-link{width:34px;height:34px;display:grid;place-items:center;border:1px solid #d9dff0;border-radius:9px;background:#f4f6fb;color:#24292f;transition:transform .18s,background .18s,border-color .18s,color .18s,box-shadow .18s}
+.founder-links .founder-social-link svg{width:17px;height:17px;fill:currentColor}
+.founder-links .founder-social-link.linkedin{color:#0a66c2}
+.founder-links .founder-social-link.github{color:#24292f}
+.founder-links .founder-social-link.is-unavailable{opacity:.62;cursor:not-allowed}
+.founder-links a.founder-social-link:hover{transform:translateY(-2px);background:#e9eef8;border-color:#b7c6df;box-shadow:0 4px 10px rgba(28,40,70,.12)}
+.founder-links a.founder-social-link:focus-visible{outline:3px solid #8a78e8;outline-offset:2px}
+.theme-dark .founder-links .founder-social-link{background:#302d3b;border-color:#514c60}
+.theme-dark .founder-links .founder-social-link.linkedin{color:#79bdff}
+.theme-dark .founder-links .founder-social-link.github{color:#f3f1f8}
+.theme-dark .founder-links .founder-social-link.is-unavailable{opacity:.64}
+.theme-dark .founder-links a.founder-social-link:hover{background:#41395c;border-color:#7865de;box-shadow:0 4px 12px rgba(0,0,0,.3)}
