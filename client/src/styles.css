@@ -1032,3 +1032,52 @@
  .expense-screen .insight-cat-head{align-items:flex-start;font-size:12px}
  .expense-screen .insight-cat-head>span:last-child{flex-wrap:wrap;justify-content:flex-end}
 }
+
+
+/* Stack the insight and transaction cards and keep long lists inside their cards. */
+.expense-screen .expense-lower{grid-template-columns:minmax(0,1fr);align-items:start;gap:16px}
+.expense-screen .expense-lower>.screen-box{width:100%;min-height:0;height:auto}
+.expense-screen .expense-insights-panel{gap:12px}
+.expense-screen .expense-insights-heading{align-items:flex-start;gap:12px}
+.expense-screen .expense-insights-heading>div{min-width:0}
+.expense-screen .expense-insights-heading h3{margin:0!important}
+.expense-screen .expense-insights-heading p{margin:4px 0 0;color:#6e6c81;font-size:14px;line-height:1.45}
+.expense-screen .expense-insights-heading .sim-badge{flex:none}
+.expense-screen .expense-insight-row{grid-template-columns:48px minmax(0,1fr) 18px;min-height:0;padding:13px 14px;border-radius:13px;background:#fff}
+.expense-screen .expense-insight-icon{width:44px;height:44px;flex-basis:44px;border-radius:12px}
+.expense-screen .expense-insight-copy{gap:4px}
+.expense-screen .expense-insight-copy b{font-size:15px;line-height:1.35}
+.expense-screen .expense-insight-copy small{font-size:14px;line-height:1.45}
+.expense-screen .expense-insight-copy .insight-pill{margin-top:4px;padding:4px 8px;font-size:12px}
+.expense-screen .insight-cat-list{margin-top:4px;padding-top:14px;gap:12px}
+.expense-screen .insight-cat-list h4{margin:0 0 2px;font-size:15px}
+.expense-screen .insight-cat-row{gap:7px;padding:10px 0;border-bottom:1px solid #f0edf8}
+.expense-screen .insight-cat-row:last-child{border-bottom:0;padding-bottom:0}
+.expense-screen .insight-cat-head{gap:12px;font-size:14px}
+.expense-screen .insight-cat-head>span:first-child{font-weight:600;color:#34314a}
+.expense-screen .insight-cat-head>span:last-child{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.expense-screen .insight-cat-head small{font-size:13px}
+.expense-screen .insight-delta{font-size:12px}
+.expense-screen .insight-cat-bars{display:grid;gap:5px}
+.expense-screen .insight-cat-bar-row{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:9px;color:#777387;font-size:12px}
+.expense-screen .insight-cat-bar-track{height:7px;overflow:hidden;border-radius:99px;background:#f0edf8}
+.expense-screen .insight-cat-bar-track i{display:block;height:100%;min-width:2px;border-radius:inherit}
+.expense-screen .insight-bar-current{background:linear-gradient(90deg,#4935c6,#8066e8)}
+.expense-screen .insight-bar-base{background:#bfb3f2}
+.expense-screen .expense-transactions-panel{align-self:start}
+.expense-screen .expense-transactions-scroll{max-height:390px;overflow:auto;overscroll-behavior:contain;border-radius:10px}
+.expense-screen .expense-transactions-scroll .expense-table{width:100%;min-width:650px}
+.expense-screen .expense-transactions-scroll .expense-table thead th{position:sticky;top:0;z-index:3;background:#fff}
+@media(max-width:680px){
+ .expense-screen .expense-lower{grid-template-columns:minmax(0,1fr);gap:12px}
+ .expense-screen .expense-insights-heading p{font-size:13px}
+ .expense-screen .expense-insight-row{grid-template-columns:42px minmax(0,1fr) 16px;padding:10px}
+ .expense-screen .expense-insight-icon{width:40px;height:40px;flex-basis:40px}
+ .expense-screen .expense-insight-copy b{font-size:14px}
+ .expense-screen .expense-insight-copy small{font-size:13px}
+ .expense-screen .insight-cat-list h4{font-size:14px}
+ .expense-screen .insight-cat-head{align-items:flex-start;flex-direction:column;gap:3px;font-size:13px}
+ .expense-screen .insight-cat-head>span:last-child{flex-wrap:wrap;white-space:normal}
+ .expense-screen .insight-cat-bar-row{grid-template-columns:100px minmax(0,1fr);font-size:11px}
+ .expense-screen .expense-transactions-scroll{max-height:350px;overflow:auto}
+}
