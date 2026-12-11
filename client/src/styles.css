@@ -1113,3 +1113,33 @@
 
 .utilization-side .utilization-no-budget{display:block;margin:0;padding:7px 0;border:0;color:#6e6c81;font-size:12px;line-height:1.45}
 .utilization-wrap .budget-utilization-chart>div:last-child small{max-width:95px;font-size:12px;line-height:1.25}
+
+
+/* Empty states use the same centered visual rhythm without collapsing their cards. */
+.empty-state-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-width:0;padding:20px;text-align:center;color:#6e6c81}
+.empty-state-card .empty-state-icon{width:44px;height:44px;display:grid;place-items:center;border:1px solid #e4dcff;border-radius:14px;background:#f2eeff;color:#4935c6}
+.empty-state-card .empty-state-icon svg{width:22px;height:22px}
+.empty-state-card>b{color:#302d40;font:650 15px/1.35 var(--font)}
+.empty-state-card>p{max-width:360px;margin:0;color:#6e6c81;font:400 13px/1.55 var(--font)}
+.empty-state-card .screen-action-link{margin-top:2px}
+.empty-state-card .btn{margin-top:3px}
+.dashboard-spending-empty{min-height:205px}
+.dashboard-transactions-empty{min-height:240px}
+.expense-category-empty{min-height:210px}
+.cash-upcoming-empty{min-height:210px}
+.savings-main>.savings-goals-panel{display:flex;flex-direction:column;min-height:0}
+.savings-goals-panel>.savings-empty-state{flex:1;min-height:260px}
+.savings-trend-empty{min-height:205px}
+.health-missing-factors{display:grid;gap:7px;margin-top:15px;padding-top:12px;border-top:1px solid #eeeaf6}
+.health-missing-factors>p{margin:0 0 2px;color:#6e6c81;font-size:12px}
+.health-missing-factor{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid #eeeaf6;border-radius:9px;background:#fcfbff}
+.health-missing-factor>span{color:#47445a;font-size:12px;font-weight:550}
+.health-missing-factor>small{flex:none;color:#777387;font-size:11px}
+@media(max-width:680px){
+ .empty-state-card{padding:17px 12px}
+ .empty-state-card>b{font-size:14px}
+ .empty-state-card>p{font-size:12px}
+ .dashboard-transactions-empty,.cash-upcoming-empty,.savings-trend-empty{min-height:185px}
+ .savings-goals-panel>.savings-empty-state{min-height:210px}
+ .health-missing-factor{align-items:flex-start;flex-direction:column;gap:2px}
+}

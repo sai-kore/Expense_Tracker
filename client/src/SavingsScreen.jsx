@@ -263,7 +263,7 @@ export default function SavingsScreen() {
       <Stat icon={<Activity/>} label="Goal Progress" value={goalProgress == null ? '—' : `${goalProgress}%`} note={overfundedAmount ? `${cash(overfundedAmount)} overfunded` : 'Across all goals'}/>
     </div>
     <div className="screen-grid savings-main">
-      <Box>
+      <Box className="savings-goals-panel">
         <div className="box-head"><h3>Savings Goals</h3><button className="text-link" onClick={() => setModal(true)}>Add goal +</button></div>
         {loading && !goalsLoaded ? <div className="screen-empty compact">Loading goals…</div>
           : loadError && !goalsLoaded ? <div className="screen-empty compact">Goals are unavailable until the service responds.</div>
@@ -276,7 +276,7 @@ export default function SavingsScreen() {
                 <div className="goal-row-body"><b>{goal.name}</b><small>{cash(target)}</small><Progress value={percent}/><small>{cash(saved)} saved · {Math.round(percent)}%{saved > target ? ` · ${cash(saved - target)} overfunded` : ''}</small></div>
                 <button type="button" className="btn btn-outline btn-sm goal-allocate" onClick={() => { setAllocating(goal); setAllocationAmount(''); setError(''); }}>Add savings</button>
               </div>;
-            }) : <div className="screen-empty compact">No savings goals yet. Create one to start tracking progress.</div>}
+            }) : <div className="savings-empty-state empty-state-card"><span className="empty-state-icon"><Target/></span><b>No savings goals yet</b><p>Choose a goal to give your savings a clear target and track your progress.</p><button type="button" className="btn btn-outline" onClick={() => setModal(true)}>Create your first goal</button></div>}
       </Box>
       <Box id="savings-rules">
         <h3>Automated Micro-Savings</h3>
@@ -300,8 +300,8 @@ export default function SavingsScreen() {
         ? <div className="screen-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={[{ name: 'Jul', v: 1100 }, { name: 'Aug', v: 1500 }, { name: 'Sep', v: 1900 }, { name: 'Oct', v: 2300 }, { name: 'Nov', v: 2700 }, { name: 'Dec', v: 3200 }]}><CartesianGrid stroke="#eee9fa" vertical={false}/><XAxis dataKey="name"/><YAxis/><Tooltip formatter={value => cash(value)}/><Line dataKey="v" stroke="#4935c6" strokeWidth={3}/></LineChart></ResponsiveContainer></div>
         : loading && !overviewLoaded ? <div className="screen-empty compact">Loading savings history…</div>
           : loadError && !overviewLoaded ? <div className="screen-empty compact">Savings history is unavailable.</div>
-            : <div className="screen-empty compact">Savings history isn’t available yet.</div>}</Box>
-      <Box className="streak-card"><Activity/><h3>Low-Spending Streak</h3><strong>{demoWorkspace ? '7 Days' : '—'}</strong><p>{demoWorkspace ? 'Synthetic sample streak. Keep building steady habits.' : 'A spending streak is not available from your current account data.'}</p></Box>
+            : <div className="savings-trend-empty empty-state-card"><span className="empty-state-icon"><TrendingUp/></span><b>Your trend will appear here</b><p>Monthly savings history builds as you add contributions to your goals.</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setModal(true)}>Start a savings goal</button></div>}</Box>
+      <Box className="streak-card"><Activity/><h3>Low-Spending Streak</h3><strong>{demoWorkspace ? '7 Days' : 'Not started'}</strong><p>{demoWorkspace ? 'Synthetic sample streak. Keep building steady habits.' : 'Record expenses regularly to begin building a low-spending streak.'}</p></Box>
       <Box><h3>Savings Insights</h3><SavingsInsight icon={goalProgress === 100 ? <Target/> : <TrendingUp/>} title={insightTitle} description={insightDescription}/>{contributionProgress != null && <SavingsInsight icon={<Lightbulb/>} title={contributionProgress >= 100 ? 'Monthly savings target met' : contributionProgress > 0 ? 'Monthly contribution in progress' : 'No monthly contribution yet'} description={`${cash(monthlyContribution)} allocated toward ${cash(contributionTarget)} this month.`}/>}</Box>
     </div>
 
