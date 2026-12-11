@@ -1003,3 +1003,32 @@
  .expense-screen .expense-category-chip{font-size:12px}
  .expense-screen .anomaly-review-heading p,.expense-screen .anomaly-review-note p,.expense-screen .anomaly-item-reason{font-size:13px}
 }
+
+
+/* Keep the lower Expense panels compact and independently sized. */
+.expense-screen .expense-lower{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);align-items:start}
+.expense-screen .expense-lower>.screen-box{min-height:0;height:auto}
+.expense-screen .expense-transactions-panel{align-self:start}
+.expense-screen .expense-insights-panel{align-self:start}
+.expense-screen .expense-insight-row{display:grid;grid-template-columns:48px minmax(0,1fr) 18px;align-items:center;gap:12px;min-height:0;padding:12px}
+.expense-screen .expense-insight-copy{display:grid;gap:4px;min-width:0}
+.expense-screen .expense-insight-copy b{font-size:15px;line-height:1.35}
+.expense-screen .expense-insight-copy small{font-size:14px;line-height:1.45}
+.expense-screen .expense-insight-copy .insight-pill{justify-self:start;margin-top:3px;font-size:12px}
+.expense-screen .expense-insight-row>svg{grid-column:3;grid-row:1;align-self:center}
+.expense-screen .insight-cat-list{gap:11px}
+.expense-screen .insight-cat-list h4{font-size:13px;line-height:1.4}
+.expense-screen .insight-cat-head{gap:8px;font-size:13px;line-height:1.4}
+.expense-screen .insight-cat-head>span:last-child{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.expense-screen .insight-cat-head small{font-size:12px}
+.expense-screen .insight-delta{font-size:12px}
+@media(max-width:1200px){.expense-screen .expense-lower{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}}
+@media(max-width:680px){
+ .expense-screen .expense-lower{grid-template-columns:1fr}
+ .expense-screen .expense-insight-row{grid-template-columns:42px minmax(0,1fr) 16px;gap:10px;padding:10px}
+ .expense-screen .expense-insight-icon{width:42px;height:42px;flex-basis:42px}
+ .expense-screen .expense-insight-copy b{font-size:14px}
+ .expense-screen .expense-insight-copy small{font-size:13px}
+ .expense-screen .insight-cat-head{align-items:flex-start;font-size:12px}
+ .expense-screen .insight-cat-head>span:last-child{flex-wrap:wrap;justify-content:flex-end}
+}
