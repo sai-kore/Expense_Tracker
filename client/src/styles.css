@@ -1778,3 +1778,5 @@
 .theme-dark .auth-checks svg{color:#b9a5ff}
 .theme-dark .auth-visual-bottom{color:#aaa2bc}
 @media(max-width:900px){.auth-visual{padding-inline:clamp(28px,5vw,60px)}.auth-visual-content h1{font-size:clamp(40px,5vw,58px)}}
+.app-shell .top-profile .top-avatar{display:grid;place-items:center;background:#eee9ff!important;color:#3826a9!important;-webkit-text-fill-color:#3826a9!important;font-weight:800!important;line-height:1!important;letter-spacing:.015em;text-align:center;text-shadow:none;opacity:1}
+.app-shell.theme-dark .top-profile .top-avatar{background:#ded4ff!important;color:#28145f!important;-webkit-text-fill-color:#28145f!important;border:1px solid #bca8ff;box-shadow:0 0 0 3px rgba(185,165,255,.12)}
