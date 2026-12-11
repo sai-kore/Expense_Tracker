@@ -19,6 +19,16 @@ const envSchema = z.object({
 });
 
 function getEnv(source = process.env) {
+  if (source.NODE_ENV === 'production') {
+    const missing = ['MONGODB_URI', 'FRONTEND_ORIGINS'].filter((key) => !String(source[key] || '').trim());
+    if (missing.length) {
+      const error = new Error(`Invalid environment configuration: ${missing.join(', ')} must be set in production`);
+      error.code = 'INVALID_ENV';
+      error.statusCode = 500;
+      throw error;
+    }
+  }
+
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {
     const details = parsed.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`);

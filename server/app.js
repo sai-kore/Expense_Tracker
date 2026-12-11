@@ -1,6 +1,9 @@
 require('dotenv').config();
 const express = require('express');
+const mongoose = require('mongoose');
 const cookieParser = require('cookie-parser');
+const { rateLimitPresets } = require('./config/rateLimit');
+const { createRateLimiter } = require('./middleware/rateLimiter');
 const { getEnv } = require('./config/env');
 const { createCorsMiddleware } = require('./config/cors');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
@@ -17,7 +20,21 @@ const createRiskRoutes = require('./routes/risk.routes');
 const createAlertsRoutes = require('./routes/alerts.routes');
 const createWhatIfRoutes = require('./routes/whatif.routes');
 
-function createApp({ env = getEnv() } = {}) {
+function getReadiness(isDatabaseReady) {
+  const databaseReady = Boolean(isDatabaseReady());
+  return {
+    statusCode: databaseReady ? 200 : 503,
+    body: {
+      success: databaseReady,
+      data: {
+        status: databaseReady ? 'ready' : 'not_ready',
+        dependencies: { database: databaseReady ? 'ready' : 'unavailable' },
+      },
+    },
+  };
+}
+
+function createApp({ env = getEnv(), isDatabaseReady = () => mongoose.connection.readyState === 1 } = {}) {
   const app = express();
   if (env.TRUST_PROXY) app.set('trust proxy', 1);
 
@@ -25,8 +42,16 @@ function createApp({ env = getEnv() } = {}) {
   app.use(createCorsMiddleware(env.FRONTEND_ORIGINS));
   app.use(express.json({ limit: '5mb', strict: true }));
   app.use(cookieParser());
+  const generalLimiter = env.NODE_ENV === 'test'
+    ? (_req, _res, next) => next()
+    : createRateLimiter(rateLimitPresets.general);
+  app.use('/api/v1', generalLimiter);
 
   app.get('/healthz', (req, res) => res.status(200).json({ success: true, data: { status: 'ok' } }));
+  app.get('/readyz', (req, res) => {
+    const readiness = getReadiness(isDatabaseReady);
+    return res.status(readiness.statusCode).json(readiness.body);
+  });
 
   app.use('/api/v1/auth', createAuthRoutes({ env }));
   app.use('/api/v1/profile', createProfileRoutes({ env }));
@@ -47,4 +72,4 @@ function createApp({ env = getEnv() } = {}) {
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, getReadiness };

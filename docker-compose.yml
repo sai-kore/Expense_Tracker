@@ -34,9 +34,10 @@ services:
       NODE_ENV: development
       PORT: 5000
       MONGODB_URI: mongodb://mongo:27017/expensetracker
-      JWT_SECRET: ${JWT_SECRET:-local-compose-only-change-me-1234567890}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a random value of at least 32 characters}
       FRONTEND_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
       ML_SERVICE_URL: http://127.0.0.1:8001
       ML_SERVICE_TIMEOUT_MS: 500
+      START_ML_SERVICE: "false"
 volumes:
   expense-mongo:

@@ -1,9 +1,11 @@
 **/node_modules
+**/.venv
+**/venv
 **/.env
 **/coverage
 **/__pycache__
 **/*.pyc
 client
 server/cookies.txt
-ml/data/generated
+ml/data/generated/
 .git

@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: expense-tracker-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: START_ML_SERVICE
+        value: "true"
+      - key: ML_SERVICE_URL
+        value: http://127.0.0.1:8001
+      - key: ML_SERVICE_TIMEOUT_MS
+        value: "500"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: COOKIE_SAME_SITE
+        value: lax
+      - key: MONGODB_URI
+        sync: false
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

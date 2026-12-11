@@ -1,5 +1,5 @@
-// Rate-limit presets are exported here for the auth stage. The installed scaffold
-// does not include express-rate-limit, so no middleware is created in Stage 1.
+// These in-process limits protect a single API instance. When running multiple
+// instances, also configure a shared rate limit at the hosting edge or proxy.
 const rateLimitPresets = Object.freeze({
   auth: Object.freeze({ windowMs: 15 * 60 * 1000, max: 10 }),
   general: Object.freeze({ windowMs: 60 * 1000, max: 120 }),
