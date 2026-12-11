@@ -1311,3 +1311,11 @@
 .roundup-estimate>b{font:700 21px var(--heading);color:#202033}
 .daily-limit-rule{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;padding:10px 0}
 @media(max-width:680px){.savings-main>.savings-goals-panel,.savings-main>.roundup-card{align-self:stretch}.savings-goals-panel .goal-row{grid-template-columns:40px minmax(0,1fr);gap:10px}.savings-goals-panel .goal-row .screen-row-icon{width:40px;height:40px;flex-basis:40px}.savings-goals-panel .goal-row-body{grid-column:2;grid-row:1}.savings-goals-panel .goal-allocate{grid-column:2;justify-self:start}.roundup-card .roundup-demo{grid-template-columns:minmax(0,1fr) minmax(100px,.8fr);padding:11px;gap:10px}}
+
+/* Savings section hierarchy: goals first, then the two savings tools together. */
+.savings-main{grid-template-columns:minmax(0,1.2fr) minmax(300px,.8fr);align-items:start}
+.savings-main>.savings-goals-panel{grid-column:1/-1;align-self:stretch}
+.savings-main>.roundup-card{align-self:start}
+.savings-goals-panel .goal-row{grid-template-columns:44px minmax(0,1fr) auto;gap:14px}
+.savings-goals-panel .goal-row-body{grid-template-columns:minmax(0,1fr) auto}
+@media(max-width:680px){.savings-main{grid-template-columns:minmax(0,1fr)}.savings-main>.savings-goals-panel{grid-column:auto}.savings-main>.roundup-card{align-self:stretch}}
