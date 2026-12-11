@@ -1255,10 +1255,13 @@
 
 /* Keep the overview and health cards content-sized; scroll longer goal lists inside their card. */
 .dashboard-screen .dashboard-middle{align-items:start}
-.dashboard-screen .dashboard-middle>.screen-box{height:auto;min-height:275px}
-.dashboard-screen .dashboard-middle>.dashboard-goal{height:320px;min-height:320px}
-.dashboard-screen .dashboard-middle>.dashboard-goal .dashboard-goal-list{max-height:200px}
+.dashboard-screen .dashboard-middle>.screen-box{height:300px;min-height:300px}
+.dashboard-screen .dashboard-middle>.dashboard-spending{min-height:300px}
+.dashboard-screen .dashboard-middle>.dashboard-goal{height:300px;min-height:300px}
+.dashboard-screen .dashboard-middle>.dashboard-goal .dashboard-goal-list{max-height:165px}
+.dashboard-screen .dashboard-middle>.dashboard-health{min-height:300px}
+.dashboard-screen .dashboard-health .dashboard-health-arc{height:116px}
 @media(max-width:680px){
- .dashboard-screen .dashboard-middle>.dashboard-spending,.dashboard-screen .dashboard-middle>.dashboard-health{min-height:0}
- .dashboard-screen .dashboard-middle>.dashboard-goal{height:320px;min-height:320px}
+ .dashboard-screen .dashboard-middle>.dashboard-spending,.dashboard-screen .dashboard-middle>.dashboard-health{height:auto;min-height:0}
+ .dashboard-screen .dashboard-middle>.dashboard-goal{height:300px;min-height:300px}
 }
