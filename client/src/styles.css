@@ -147,6 +147,33 @@
 .screen-box .box-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
 .screen-box .box-head h3{margin:0}
 .screen-box .sim-badge{border:1px solid #ddd3ff;border-radius:10px;padding:7px 10px;background:#fbfaff;color:#34364a;font-size:12px}
+.expense-anomaly-review{display:grid;gap:16px;margin-top:14px}
+.anomaly-review-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.anomaly-review-heading .eyebrow{display:block;margin-bottom:5px;color:#777387;font-size:10px;font-weight:700;letter-spacing:.08em}
+.anomaly-review-heading h3{margin:0 0 5px}
+.anomaly-review-heading p{margin:0;color:#6e6c81;font-size:13px;line-height:1.5}
+.anomaly-review-heading .sim-badge{flex:none}
+.anomaly-review-note{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;border:1px solid #e9e4f7;border-radius:11px;background:#faf9ff;color:#686579}
+.anomaly-review-note svg{flex:none;margin-top:2px;color:#7865ca}
+.anomaly-review-note p{margin:0;font-size:12px;line-height:1.55}
+.anomaly-review-summary{display:flex;flex-wrap:wrap;gap:8px}
+.anomaly-review-summary span{padding:7px 10px;border:1px solid #ece8f6;border-radius:9px;background:#fff;color:#6e6c81;font-size:12px}
+.anomaly-review-summary b{color:#302c43}
+.anomaly-review-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.anomaly-review-item{min-width:0;padding:14px;border:1px solid #ebe7f3;border-radius:12px;background:#fff}
+.anomaly-item-heading,.anomaly-item-heading>div{display:flex;align-items:center;gap:8px}
+.anomaly-item-heading{justify-content:space-between}
+.anomaly-item-category{color:#302c43;font-size:14px;font-weight:700}
+.anomaly-item-source{padding:4px 7px;border-radius:7px;background:#f4f1ff;color:#6b5ab8;font-size:10px}
+.anomaly-item-heading>strong{flex:none;color:#302c43;font-size:15px}
+.anomaly-item-reason{margin:10px 0 13px;color:#575469;font-size:13px;line-height:1.5}
+.anomaly-item-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:11px;border-top:1px solid #f0edf6;color:#777387;font-size:12px}
+.anomaly-item-footer .anomaly-feedback-recorded{color:#4935c6;font-weight:650}
+.anomaly-feedback-actions{display:flex;gap:7px}
+.anomaly-feedback-actions .btn{min-height:32px;padding:0 10px;text-transform:capitalize}
+.anomaly-review-empty{margin:0;padding:18px;border:1px dashed #ddd7ec;border-radius:11px;color:#777387;text-align:center;font-size:13px}
+@media(max-width:680px){.expense-anomaly-review{gap:12px}.anomaly-review-heading{gap:10px}.anomaly-review-heading .sim-badge{padding:5px 7px;font-size:10px}.anomaly-review-heading p,.anomaly-review-note p{font-size:11px}.anomaly-review-summary{gap:6px}.anomaly-review-summary span{padding:6px 8px;font-size:10px}.anomaly-review-list{grid-template-columns:1fr}.anomaly-review-item{padding:12px}.anomaly-item-category{font-size:13px}.anomaly-item-heading>strong{font-size:14px}.anomaly-item-reason{font-size:12px}.anomaly-item-footer{align-items:flex-start;flex-direction:column}}
+
 .screen-box .table-scroll{margin-top:5px}
 .screen-box .data-table th{font-size:13px;color:#55526b;padding:9px 8px}
 .screen-box .data-table td{font-size:13px;color:#34364a;padding:10px 8px}
