@@ -269,7 +269,7 @@ export default function SavingsScreen() {
         <div className="box-head"><h3>Savings Goals</h3><button className="text-link" onClick={() => setModal(true)}>Add goal +</button></div>
         {loading && !goalsLoaded ? <div className="screen-empty compact">Loading goals…</div>
           : loadError && !goalsLoaded ? <div className="screen-empty compact">Goals are unavailable until the service responds.</div>
-            : list.length ? list.map((goal, index) => {
+            : list.length ? <div className="savings-goals-list">{list.map((goal, index) => {
               const target = Math.max(0, Number(goal.targetAmount) || 0);
               const saved = Math.max(0, Number(goal.savedAmount) || 0);
               const percent = target > 0 ? Math.min(100, Math.max(0, saved / target * 100)) : 0;
@@ -278,7 +278,7 @@ export default function SavingsScreen() {
                 <div className="goal-row-body"><b>{goal.name}</b><small>{cash(target)}</small><Progress value={percent}/><small>{cash(saved)} saved · {Math.round(percent)}%{saved > target ? ` · ${cash(saved - target)} overfunded` : ''}</small></div>
                 <button type="button" className="btn btn-outline btn-sm goal-allocate" onClick={() => { setAllocating(goal); setAllocationAmount(''); setError(''); }}>Add savings</button>
               </div>;
-            }) : <div className="savings-empty-state empty-state-card"><span className="empty-state-icon"><Target/></span><b>No savings goals yet</b><p>Choose a goal to give your savings a clear target and track your progress.</p><button type="button" className="btn btn-outline" onClick={() => setModal(true)}>Create your first goal</button></div>}
+            })}</div> : <div className="savings-empty-state empty-state-card"><span className="empty-state-icon"><Target/></span><b>No savings goals yet</b><p>Choose a goal to give your savings a clear target and track your progress.</p><button type="button" className="btn btn-outline" onClick={() => setModal(true)}>Create your first goal</button></div>}
       </Box>
       <Box className="roundup-card">
         <h3>Round-Up Simulation</h3>

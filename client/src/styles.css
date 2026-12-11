@@ -1320,3 +1320,8 @@
 .savings-goals-panel .goal-row-body{grid-template-columns:minmax(0,1fr) auto}
 .savings-main>#savings-rules{height:100%;align-self:stretch}
 @media(max-width:980px){.savings-main{grid-template-columns:minmax(0,1fr)}.savings-left-column{grid-template-rows:auto auto}.savings-left-column>.screen-box{min-height:auto}.savings-main>#savings-rules{height:auto}}
+.savings-goals-list{max-height:320px;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c6b8f4 #f3f0fb;padding-right:5px}
+.savings-goals-list::-webkit-scrollbar{width:8px}
+.savings-goals-list::-webkit-scrollbar-track{border-radius:8px;background:#f3f0fb}
+.savings-goals-list::-webkit-scrollbar-thumb{border:2px solid #f3f0fb;border-radius:8px;background:#c6b8f4}
+@media(max-width:980px){.savings-goals-list{max-height:360px}}
