@@ -1494,3 +1494,4 @@
 .theme-dark .app-shell .sidebar .side-nav a svg{width:26px!important;height:26px!important;flex:0 0 26px;padding:4px;border-radius:8px;background:#39334c!important;color:#e2d9ff!important;stroke:currentColor!important;opacity:1!important}
 .theme-dark .app-shell .sidebar .side-nav a.active svg,.theme-dark .app-shell .sidebar .side-nav a:hover svg,.theme-dark .app-shell .sidebar .side-nav a:focus-visible svg{background:#5945d2!important;color:#fff!important}
 .theme-dark .app-shell .sidebar .sidebar-bottom svg{color:#d4caff!important;opacity:1!important}
+.theme-dark .recharts-tooltip-cursor{fill:rgba(135,112,224,.14)!important;stroke:transparent!important}
