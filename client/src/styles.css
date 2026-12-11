@@ -1486,3 +1486,11 @@
 .theme-dark .founder:hover,.theme-dark .about-value-card:hover{border-color:#7865de!important;box-shadow:0 12px 28px rgba(0,0,0,.3)!important}
 .theme-dark .data-table tbody tr:hover{background:#39334c!important}
 .theme-dark .data-table tbody tr:hover td{color:var(--ink)!important}
+.theme-dark .dashboard-shell .side-nav a svg,.theme-dark .sidebar-bottom svg{color:#bdb6d0!important}
+.theme-dark .dashboard-shell .side-nav a.active svg,.theme-dark .dashboard-shell .side-nav a:hover svg,.theme-dark .dashboard-shell .side-nav a:focus-visible svg,.theme-dark .sidebar-bottom>a:hover svg,.theme-dark .sidebar-bottom>button:hover svg{color:#d6caff!important}
+.theme-dark .dashboard-shell .side-nav a:hover,.theme-dark .dashboard-shell .side-nav a:focus-visible{background:#302d3b!important;color:#eee9ff!important}
+.theme-dark .dashboard-shell .side-nav a.active{background:#39334c!important;color:#e3dcff!important}
+.theme-dark .app-shell .sidebar .side-nav a{color:#e4e0ec!important}
+.theme-dark .app-shell .sidebar .side-nav a svg{width:26px!important;height:26px!important;flex:0 0 26px;padding:4px;border-radius:8px;background:#39334c!important;color:#e2d9ff!important;stroke:currentColor!important;opacity:1!important}
+.theme-dark .app-shell .sidebar .side-nav a.active svg,.theme-dark .app-shell .sidebar .side-nav a:hover svg,.theme-dark .app-shell .sidebar .side-nav a:focus-visible svg{background:#5945d2!important;color:#fff!important}
+.theme-dark .app-shell .sidebar .sidebar-bottom svg{color:#d4caff!important;opacity:1!important}
