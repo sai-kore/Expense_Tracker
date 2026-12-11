@@ -1602,3 +1602,68 @@
 .theme-dark .home-page .mini-money:hover{background:#39334c!important;border-color:#7667aa!important;box-shadow:0 8px 20px rgba(0,0,0,.22)}
 .theme-dark .home-page .mini-dashboard:hover{border-color:#7667aa;box-shadow:0 30px 68px rgba(0,0,0,.34)}
 @media(prefers-reduced-motion:reduce){.home-page .mini-dashboard,.home-page .mini-money{transition:none}.home-page .mini-dashboard:hover,.home-page .mini-money:hover{transform:none}}
+/* About page: stronger editorial flow below the hero */
+.about-page .about-principles{border-block-color:var(--border);background:linear-gradient(90deg,#faf9ff,#fff 50%,#faf9ff)}
+.about-page .about-principles>.container{min-height:88px;gap:12px}
+.about-page .about-principles>.container span{padding:10px 14px;border:1px solid var(--border);border-radius:999px;background:#fff;color:#514e65;font-size:11px;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+.about-page .about-principles>.container span:hover{transform:translateY(-2px);border-color:#c8b9ff;background:#faf9ff}
+.about-page .about-values{padding:100px 0;background:linear-gradient(125deg,#f7f5ff 0%,#fcfbff 48%,#f2efff 100%)}
+.about-page .about-values .values-grid{grid-template-columns:1.05fr repeat(2,minmax(0,1fr));gap:18px}
+.about-page .about-values .value-lead{padding:22px 20px 22px 0}
+.about-page .about-values .value-lead h2{font-size:clamp(31px,3.6vw,40px);line-height:1.14;letter-spacing:-.05em;margin:0 0 14px}
+.about-page .about-values .value-lead p{font-size:14px;line-height:1.8}
+.about-page .about-value-card{position:relative;min-height:260px;padding:27px 25px;border-color:#e5def8;border-radius:20px;background:linear-gradient(155deg,#fff 60%,#f8f6ff);box-shadow:0 12px 32px rgba(57,43,141,.07);overflow:hidden}
+.about-page .about-value-card::after{position:absolute;right:-52px;bottom:-70px;width:170px;height:170px;border:1px solid rgba(105,81,197,.11);border-radius:50%;box-shadow:0 0 0 20px rgba(105,81,197,.035),0 0 0 40px rgba(105,81,197,.025);content:"";pointer-events:none}
+.about-page .about-value-card:hover{transform:translateY(-5px);border-color:#c8b9ff;box-shadow:0 20px 42px rgba(57,43,141,.13)}
+.about-page .about-value-card .value-icon{width:50px;height:50px;margin-bottom:20px;border-radius:16px}
+.about-page .about-value-card>small{font-size:10px}
+.about-page .about-value-card h3{position:relative;z-index:1;font-size:19px;letter-spacing:-.025em;margin-bottom:9px}
+.about-page .about-value-card p{position:relative;z-index:1;font-size:13px;line-height:1.75}
+.about-page .beliefs{padding-block:102px;gap:clamp(50px,8vw,100px)}
+.about-page .beliefs>div:first-child .eyebrow{margin-bottom:12px}
+.about-page .beliefs>div:first-child h2{font-size:clamp(32px,4vw,42px);line-height:1.12;letter-spacing:-.05em;margin-bottom:14px}
+.about-page .about-belief-intro{font-size:14px;line-height:1.8}
+.about-page .belief-list{display:grid;gap:10px}
+.about-page .belief-list article{min-height:90px;padding:18px 19px;border:1px solid var(--border);border-radius:16px;background:#fff;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.about-page .belief-list article:first-child{padding-top:18px}
+.about-page .belief-list article:hover{transform:translateX(4px);padding-left:19px;border-color:#c8b9ff;background:#fbfaff;box-shadow:0 9px 22px rgba(57,43,141,.07)}
+.about-page .belief-list article>span{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid var(--icon-border);border-radius:11px;background:var(--icon);font-size:11px}
+.about-page .belief-list article h3{font-size:16px;letter-spacing:-.02em}
+.about-page .belief-list article p{font-size:12px;line-height:1.6}
+.about-page .belief-list article>svg{flex:none;width:34px;height:34px;padding:9px;border:1px solid var(--border);border-radius:50%;color:var(--purple);transition:transform .18s ease,background .18s ease}
+.about-page .belief-list article:hover>svg{transform:translateX(2px);background:var(--light)}
+.about-page #founders{padding-block:92px}
+.about-page .founders{align-items:center;gap:clamp(45px,7vw,85px)}
+.about-page .founders-intro .eyebrow{margin-bottom:12px}
+.about-page .founders-intro h2{max-width:420px;font-size:clamp(32px,4vw,42px);line-height:1.12;letter-spacing:-.05em;margin:0 0 13px}
+.about-page .founders-intro>p{max-width:370px;font-size:14px;line-height:1.75}
+.about-page .founder-grid{gap:12px}
+.about-page .founder{min-height:88px;padding:16px 19px;border-color:var(--border);border-radius:17px;background:linear-gradient(120deg,#fff,#faf9ff);box-shadow:0 7px 22px rgba(57,43,141,.04);transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.about-page .founder:hover{transform:translateY(-3px);border-color:#c8b9ff;box-shadow:0 13px 28px rgba(57,43,141,.1)}
+.about-page .founder-copy h3{font-size:14px}
+.about-page .founder-copy p{font-size:11px}
+.about-page .founder-links a,.about-page .founder-links span{width:34px;height:34px;border:1px solid var(--border);border-radius:11px;background:#fff}
+.theme-dark .about-page .about-principles{background:linear-gradient(90deg,#1b1925,#211f2a 50%,#1b1925);border-color:var(--border)}
+.theme-dark .about-page .about-principles>.container span{background:var(--surface-raised);border-color:var(--border);color:var(--ink)}
+.theme-dark .about-page .about-principles>.container span:hover{background:#39334c;border-color:#7667aa}
+.theme-dark .about-page .about-values{background:linear-gradient(125deg,#1b1925,#211f2a 48%,#1b1925)!important}
+.theme-dark .about-page .about-value-card{background:linear-gradient(155deg,var(--surface),#292633);border-color:var(--border)}
+.theme-dark .about-page .about-value-card h3,.theme-dark .about-page .belief-list article h3,.theme-dark .about-page .founders-intro h2,.theme-dark .about-page .beliefs h2{color:var(--ink)}
+.theme-dark .about-page .about-value-card p,.theme-dark .about-page .belief-list article p,.theme-dark .about-page .founders-intro>p{color:var(--muted)}
+.theme-dark .about-page .belief-list article,.theme-dark .about-page .founder{background:var(--surface);border-color:var(--border)}
+.theme-dark .about-page .belief-list article:hover,.theme-dark .about-page .founder:hover{background:#302d3b;border-color:#7667aa;box-shadow:0 12px 27px rgba(0,0,0,.24)}
+.theme-dark .about-page .belief-list article>svg,.theme-dark .about-page .founder-links a,.theme-dark .about-page .founder-links span{background:var(--surface-raised);border-color:var(--border);color:var(--ink)}
+@media(max-width:900px){.about-page .about-values{padding:76px 0}.about-page .about-values .values-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.about-page .about-values .value-lead{grid-column:1/-1;padding:0 0 10px}.about-page .about-value-card{min-height:235px}.about-page .beliefs{padding-block:78px}}
+@media(max-width:580px){.about-page .about-principles>.container{gap:7px}.about-page .about-principles>.container span{padding:8px 10px;font-size:10px}.about-page .about-values{padding:55px 0}.about-page .about-values .values-grid{grid-template-columns:1fr;gap:12px}.about-page .about-values .value-lead{grid-column:auto;padding:0 0 7px}.about-page .about-value-card{min-height:0;padding:22px}.about-page .beliefs{padding-block:65px;gap:24px}.about-page .belief-list article{min-height:0;padding:15px;gap:12px}.about-page .belief-list article:first-child,.about-page .belief-list article:hover{padding:15px}.about-page .belief-list article>svg{width:31px;height:31px;padding:8px}.about-page #founders{padding-block:62px}.about-page .founders{gap:24px}.about-page .founder{min-height:82px;padding:13px 14px}.about-page .founder-links a,.about-page .founder-links span{width:31px;height:31px}}
+@media(prefers-reduced-motion:reduce){.about-page .about-principles span,.about-page .about-value-card,.about-page .belief-list article,.about-page .belief-list article>svg,.about-page .founder{transition:none}.about-page .about-principles span:hover,.about-page .about-value-card:hover,.about-page .belief-list article:hover,.about-page .founder:hover{transform:none}}
+.about-page .founder-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.about-page .founder{aspect-ratio:1;min-height:0;padding:24px 16px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:20px;text-align:center}
+.about-page .founder-index{position:absolute;top:15px;left:16px;display:grid;width:28px;height:28px;place-items:center;border:1px solid var(--border);border-radius:9px;background:var(--light)}
+.about-page .founder-monogram{width:54px;height:54px;border-radius:17px;font-size:15px}
+.about-page .founder-copy{width:100%}
+.about-page .founder-copy h3{margin:0 0 4px;font-size:15px;line-height:1.3}
+.about-page .founder-copy p{margin:0}
+.about-page .founder-links{display:flex;width:auto;justify-content:center;gap:8px;margin:0}
+.about-page .founder-links a,.about-page .founder-links span{width:34px;height:34px}
+.theme-dark .about-page .founder-index{background:var(--surface-raised);border-color:var(--border);color:var(--muted)}
+@media(max-width:580px){.about-page .founder-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.about-page .founder{padding:27px 11px 14px;border-radius:17px}.about-page .founder-index{top:11px;left:11px;width:25px;height:25px}.about-page .founder-monogram{width:46px;height:46px;border-radius:14px}.about-page .founder-copy h3{font-size:13px}.about-page .founder-links a,.about-page .founder-links span{width:31px;height:31px}}
