@@ -131,10 +131,10 @@ export default function StudentToolsScreen() {
   const buttonStyle = { border: 0, borderRadius: 9, padding: '10px 14px', background: '#4935c6', color: '#fff', fontWeight: 650, cursor: 'pointer', fontSize: 13 };
   const intentPageCount = Math.max(1, Math.ceil(transactions.length / intentPageSize));
   const paginatedTransactions = transactions.slice((intentPage - 1) * intentPageSize, intentPage * intentPageSize);
+  if (loading) return <div className="student-tools-page"><div className="page-title"><div><span className="eyebrow">CONNECTED TO YOUR MONEY PLAN</span><h1>Smart Tools</h1><p>Review categories, bills, savings rules, and manually entered holdings.</p></div></div><PageSkeleton label="Loading smart tools"/></div>;
   return <div className="student-tools-page">
     <div className="page-title"><div><span className="eyebrow">CONNECTED TO YOUR MONEY PLAN</span><h1>Smart Tools</h1><p>Review categories, bills, savings rules, and manually entered holdings.</p></div></div>
     {demo && <div className="data-note"><span>Demo workspace: changes stay in this browser and use illustrative data.</span></div>}
-    {loading && <PageSkeleton label="Loading smart tools"/>}
     <Message>{message}</Message><Message error>{error}</Message>
 
     <ToolCard title="Suggest an expense category" description="Merchant hints and a small Naive Bayes text model trained on synthetic examples provide suggestions. Review each result; confidence is not real-world validation.">

@@ -245,6 +245,8 @@ export default function SavingsScreen() {
     ? Math.min(100, Math.round(monthlyContribution / contributionTarget * 100))
     : null;
 
+  if (loading) return <><div className="page-title screen-title"><div><h1>Savings Management</h1><p>Build better saving habits and reach your goals at your own pace.</p></div></div><PageSkeleton label="Loading savings data"/></>;
+
   return <>
     <div className="page-title screen-title">
       <div><h1>Savings Management</h1><p>Build better saving habits and reach your goals at your own pace.</p></div>
@@ -253,7 +255,6 @@ export default function SavingsScreen() {
         <button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={17}/> Add Goal</button>
       </div>
     </div>
-    {loading && <PageSkeleton label="Loading savings data"/>}
     {loadError && <div className="alert-box" role="alert">{loadError}<button type="button" className="text-link" onClick={load} disabled={loading}>Retry</button></div>}
     {error && <div className="data-note" role="status">{error}</div>}
     <div className="screen-stats four">
