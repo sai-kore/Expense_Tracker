@@ -280,11 +280,11 @@ function EmergencyPage(){
      </div></section>
     </div>
     <div className="simulation-result-column">
-     <section className="simulation-result-section"><h4>Projected position</h4><div className="simulation-result-values">
+     <section className="simulation-result-section projected-position-section"><h4>Projected position</h4><div className="simulation-result-values">
      <div><span>Cash equivalent after scenario</span><b>{money(result.projected?.actualCashEquivalent)}</b></div>
      {result.scenario?.type==='savings_increase'&&<div><span>Virtual savings goal impact</span><b>{money(result.projected?.goalImpact)}</b></div>}
      </div></section>
-     <section className="simulation-result-section"><h4>Recommended actions</h4><div className="simulation-result-values">
+     <section className="simulation-result-section recommended-actions-section"><h4>Recommended actions</h4><div className="simulation-result-values">
      <div><span>Protect essential expenses</span><b>{result.emergencyActions?.protectEssentialExpenses?'Recommended':'Not indicated'}</b></div>
      <div><span>Pause suggested contributions</span><b>{result.emergencyActions?.pauseSuggestedInvestmentContributions?'Recommended':'Not indicated'}</b></div>
      <div><span>Essential expenses next 30 days</span><b>{money(result.emergencyActions?.essentialExpensesNext30Days)}</b></div>

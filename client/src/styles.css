@@ -1235,3 +1235,20 @@
  .emergency-page .simulation-result-values b{font-size:14px}
  .emergency-page .simulation-recommendations ul{font-size:13px}
 }
+
+
+/* Balance projected values and action tiles inside emergency planning results. */
+.emergency-page .projected-position-section .simulation-result-values{grid-template-columns:minmax(0,1fr)}
+.emergency-page .projected-position-section .simulation-result-values>div{min-height:76px;align-content:center;padding:14px 16px;background:#f7f5ff}
+.emergency-page .projected-position-section .simulation-result-values b{font-size:18px}
+.emergency-page .recommended-actions-section .simulation-result-values{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.emergency-page .recommended-actions-section .simulation-result-values>div{min-height:94px;align-content:center}
+.emergency-page .simulation-recommendations{background:#faf9fc;border-radius:10px;padding:12px 14px;border:1px solid #eeeaf6}
+.emergency-page .simulation-recommendations ul{margin-top:8px}
+@media(max-width:760px){
+ .emergency-page .recommended-actions-section .simulation-result-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:420px){
+ .emergency-page .recommended-actions-section .simulation-result-values{grid-template-columns:1fr}
+ .emergency-page .recommended-actions-section .simulation-result-values>div{min-height:70px}
+}
