@@ -2278,3 +2278,11 @@
 .theme-dark .emergency-page .simulation-recommendations{padding:12px 14px;margin-top:13px;border:1px solid var(--border);border-radius:11px;background:var(--surface)!important;color:var(--body)!important}
 .theme-dark .emergency-page .simulation-recommendations>b{color:var(--ink)!important}
 .theme-dark .emergency-page .simulation-recommendations ul{color:var(--body)!important}
+
+/* Keep shimmer bars visible in dark mode; exclude them from generic skeleton surfaces. */
+.theme-dark .app-shell .page-loading-skeleton{--skeleton-base:#403b50;--skeleton-highlight:#625a79;background:transparent!important;border:0!important;color:var(--body)!important}
+.theme-dark .app-shell .page-loading-skeleton .page-skeleton-placeholder{background:linear-gradient(100deg,var(--skeleton-base) 20%,var(--skeleton-highlight) 38%,var(--skeleton-base) 58%)!important;background-size:220% 100%!important;animation:page-skeleton-shimmer 1.35s ease-in-out infinite!important}
+.theme-dark .app-shell .page-skeleton-stat,.theme-dark .app-shell .page-skeleton-panel{background:var(--surface)!important;border-color:var(--border)!important}
+.theme-dark .app-shell .page-skeleton-panel .chart-shape{background:repeating-linear-gradient(to bottom,transparent 0,transparent 35px,#403c4d 36px,#403c4d 37px)!important;border-color:var(--border)!important}
+.theme-dark .app-shell .page-skeleton-list-row{border-color:var(--border)!important}
+@media(prefers-reduced-motion:reduce){.theme-dark .app-shell .page-loading-skeleton .page-skeleton-placeholder{animation:none!important;background:var(--skeleton-base)!important}}
