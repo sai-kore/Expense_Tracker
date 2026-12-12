@@ -2268,3 +2268,13 @@
 .emergency-simulation-chart-legend i{width:10px;height:10px;border-radius:50%;background:#4935c6}
 .emergency-simulation-chart-legend i.baseline{background:#b8a7f5}
 @media(max-width:760px){.emergency-simulation-chart{grid-template-columns:minmax(0,1fr);gap:10px;padding:13px}.emergency-simulation-chart-plot{height:210px}.emergency-simulation-chart-legend{display:flex;justify-content:center}}
+
+/* Emergency simulation contrast in dark theme. */
+.theme-dark .emergency-page .emergency-simulation-chart{background:var(--surface)!important;border-color:var(--border)!important;color:var(--body)!important}
+.theme-dark .emergency-page .emergency-simulation-chart-heading h4{color:var(--ink)!important}
+.theme-dark .emergency-page .emergency-simulation-chart-heading p,.theme-dark .emergency-page .emergency-simulation-chart-legend{color:var(--muted)!important}
+.theme-dark .emergency-page .emergency-simulation-chart .recharts-cartesian-axis-tick-value{fill:var(--muted)!important}
+.theme-dark .emergency-page .emergency-simulation-chart .recharts-cartesian-grid-horizontal line{stroke:#403c4d!important}
+.theme-dark .emergency-page .simulation-recommendations{padding:12px 14px;margin-top:13px;border:1px solid var(--border);border-radius:11px;background:var(--surface)!important;color:var(--body)!important}
+.theme-dark .emergency-page .simulation-recommendations>b{color:var(--ink)!important}
+.theme-dark .emergency-page .simulation-recommendations ul{color:var(--body)!important}
