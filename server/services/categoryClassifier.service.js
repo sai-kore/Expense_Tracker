@@ -105,7 +105,7 @@ const TRAINING_EXAMPLES = [
 ['pg room deposit', 'housing'],
 ['shared apartment room rent', 'housing'],
 ['dormitory bed charge', 'housing'],
-['hostel mess fee', 'housing'],
+
 ['electricity meter payment', 'utilities'],
 ['mobile data plan recharge', 'utilities'],
 ['water supply charge', 'utilities'],
@@ -151,6 +151,27 @@ const TRAINING_EXAMPLES = [
 ['cash machine withdrawal', 'other'],
 ['bank service fee', 'other'],
 ['upi transfer to roommate', 'other'],
+// Additional balanced, transaction-style examples widen phrasing beyond merchant names.
+['samosa and masala chai', 'food'], ['campus snack counter', 'food'], ['idli podi breakfast', 'food'],
+['tomato onion potato basket', 'groceries'], ['curd and fresh produce', 'groceries'], ['weekly household pantry restock', 'groceries'],
+['rickshaw ride to class', 'transport'], ['monthly city bus pass', 'transport'], ['scooter fuel refill', 'transport'],
+['dormitory room charge', 'housing'], ['flat maintenance contribution', 'housing'], ['student accommodation deposit', 'housing'],
+['power meter charge', 'utilities'], ['home broadband renewal', 'utilities'], ['cooking gas cylinder refill', 'utilities'],
+['lab manual and practical kit', 'education'], ['course enrollment and exam registration', 'education'], ['assignment print and binding', 'education'],
+['chemist prescription tablets', 'health'], ['clinic consultation and checkup', 'health'], ['diagnostic pathology test', 'health'],
+['campus theatre show ticket', 'entertainment'], ['arcade game credits', 'entertainment'], ['live music event pass', 'entertainment'],
+['wireless headphones online', 'shopping'], ['tshirt and backpack purchase', 'shopping'], ['phone case accessories', 'shopping'],
+['barber beard trim', 'personal care'], ['laundry wash and fold', 'personal care'], ['sunscreen lotion toiletries', 'personal care'],
+['music app monthly renewal', 'subscriptions'], ['cloud backup storage plan', 'subscriptions'], ['video streaming service renewal', 'subscriptions'],
+['monthly allowance deposited', 'income'], ['scholarship installment received', 'income'], ['freelance payment credited', 'income'],
+['roommate expense settlement', 'other'], ['atm cash withdrawal', 'other'], ['charity donation', 'other'],
+// Complete a balanced synthetic starter set: 13 examples per category.
+['room lease deposit accommodation', 'housing'], ['shared dormitory residence fees', 'housing'],
+['eye clinic vision screening', 'health'],
+['museum exhibit admission', 'entertainment'],
+['password manager yearly membership', 'subscriptions'],
+['education grant installment received', 'income'],
+['shared group transfer settlement', 'other'],
 ];
 
 // High-precision merchant and transaction terms handle short descriptions
@@ -225,8 +246,8 @@ const MERCHANT_HINTS = {
 // Resolve known compound merchants before scoring individual words. For example,
 // Swiggy is usually food, but Swiggy Instamart is a grocery purchase.
 const COMPOUND_HINTS = [
-  ['swiggy instamart', 'groceries'], ['hostel mess', 'housing'],
-  ['hostel mess fee', 'housing'], ['quick commerce', 'groceries'],
+  ['swiggy instamart', 'groceries'], ['hostel mess', 'housing'], ['metro card recharge', 'transport'],
+   ['quick commerce', 'groceries'],
   ['food delivery', 'food'], ['mobile recharge', 'utilities'],
   ['electricity bill', 'utilities'], ['college tuition', 'education'],
   ['medical store', 'health'], ['movie ticket', 'entertainment'],
@@ -238,6 +259,7 @@ function tokens(text) {
   return String(text || '').toLowerCase().match(/[a-z0-9]+/g) || [];
 }
 
+const MODEL_STOP_WORDS = new Set(['the','and','for','from','with','via','paid','payment','transaction','transfer','spend','spent','expense','expenses','order','purchase','upi','card','debit','credit','online','monthly','annual','fee','fees','bill','bills','amount','txn','ref','reference']);
 function train(examples) {
   const categories = new Map();
   const vocabulary = new Set();
@@ -245,7 +267,7 @@ function train(examples) {
     if (!categories.has(category)) categories.set(category, { documents: 0, words: new Map(), totalWords: 0 });
     const model = categories.get(category);
     model.documents += 1;
-    for (const token of tokens(text)) {
+    for (const token of tokens(text).filter((value) => !MODEL_STOP_WORDS.has(value))) {
       vocabulary.add(token);
       model.words.set(token, (model.words.get(token) || 0) + 1);
       model.totalWords += 1;
@@ -257,10 +279,12 @@ function train(examples) {
 const model = train(TRAINING_EXAMPLES);
 
 function naiveBayes(description) {
-  const words = tokens(description);
+  const words = tokens(description).filter((value) => !MODEL_STOP_WORDS.has(value) && model.vocabulary.has(value));
+  if (!words.length) return { category: null, confidence: 0 };
   const scored = [];
   for (const [category, stats] of model.categories) {
-    let score = Math.log(stats.documents / model.documentCount);
+    // Use a balanced prior because the synthetic corpus is not a reliable measure of real category frequency.
+    let score = -Math.log(model.categories.size);
     for (const word of words) {
       score += Math.log(((stats.words.get(word) || 0) + 1) / (stats.totalWords + model.vocabulary.size));
     }

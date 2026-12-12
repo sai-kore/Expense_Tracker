@@ -2,13 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { api } from './services/api.js';
 import SmartImportWizard from './components/SmartImportWizard.jsx';
 import PageSkeleton from './components/PageSkeleton.jsx';
+import {Calculator,Wallet,Sparkles,Search,CloudUpload,Check,CalendarDays,Zap,ArrowRight} from 'lucide-react';
 
 const money = (value) => value == null ? '—' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value) || 0);
 const dateToday = () => new Date().toISOString().slice(0, 10);
 const unwrapList = (value) => Array.isArray(value) ? value : value?.items || value?.transactions || value?.data || [];
 
-function ToolCard({ title, description, children }) {
-  return <section className="app-card smart-tool-card" style={{ padding: 22, marginBottom: 18 }}><h2 style={{ margin: '0 0 6px' }}>{title}</h2><p>{description}</p>{children}</section>;
+function ToolCard({ title, description, children, id }) {
+  const normalized = title.toLowerCase();
+  const Icon = normalized.includes('afford') ? Calculator : normalized.includes('category') ? Search : normalized.includes('import') ? CloudUpload : normalized.includes('intent') ? Check : normalized.includes('bill') ? CalendarDays : normalized.includes('streak') ? Zap : normalized.includes('holding') ? Wallet : Sparkles;
+  const sectionName = normalized.includes('afford') ? 'PURCHASE PLANNING' : normalized.includes('category') || normalized.includes('import') || normalized.includes('intent') ? 'EXPENSE TOOLS' : normalized.includes('bill') || normalized.includes('streak') ? 'SAVINGS & BILLS' : 'INVESTMENT GUIDE';
+  return <section id={id} className={`app-card smart-tool-card${normalized.includes('afford') ? ' smart-tool-card-featured' : ''}`}><header className="smart-tool-card-heading"><span className="smart-tool-card-icon"><Icon size={19}/></span><div><span className="smart-tool-card-section">{sectionName}</span><h2>{title}</h2><p>{description}</p></div></header><div className="smart-tool-card-content">{children}</div></section>;
 }
 function Message({ children, error = false }) {
   if (!children) return null;
@@ -21,6 +25,11 @@ export default function StudentToolsScreen() {
   const [transactions, setTransactions] = useState([]);
   const [bills, setBills] = useState([]);
   const [goals, setGoals] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [purchaseName, setPurchaseName] = useState('');
+  const [purchaseAmount, setPurchaseAmount] = useState('');
+  const [checkedPurchase, setCheckedPurchase] = useState(null);
   const [holdings, setHoldings] = useState([]);
   const [intentPage, setIntentPage] = useState(1);
   const intentPageSize = 10;
@@ -43,15 +52,17 @@ export default function StudentToolsScreen() {
     throughDate.setUTCDate(throughDate.getUTCDate() + 89);
     const results = await Promise.allSettled([
       api.transactions({ limit: 100, type: 'expense' }), api.upcoming({ from, to: throughDate.toISOString().slice(0, 10) }),
-      api.goals({ limit: 100 }), api.holdings({ limit: 100 }), api.rules(),
+      api.goals({ limit: 100 }), api.holdings({ limit: 100 }), api.rules(), api.summary(), api.profile(),
     ]);
-    const [tx, upcoming, goalList, holdingList, savingsRules] = results;
+    const [tx, upcoming, goalList, holdingList, savingsRules, summaryResult, profileResult] = results;
     setTransactions(tx.status === 'fulfilled' ? unwrapList(tx.value) : []);
     setBills(upcoming.status === 'fulfilled' ? unwrapList(upcoming.value) : []);
     setGoals(goalList.status === 'fulfilled' ? unwrapList(goalList.value) : []);
     setHoldings(holdingList.status === 'fulfilled' ? holdingList.value.items || [] : []);
     setExposure(holdingList.status === 'fulfilled' ? holdingList.value.exposure : null);
     setRules(savingsRules.status === 'fulfilled' ? savingsRules.value : null);
+    setSummary(summaryResult.status === 'fulfilled' ? summaryResult.value : null);
+    setProfile(profileResult.status === 'fulfilled' ? profileResult.value : null);
     const failed = results.filter((result) => result.status === 'rejected').length;
     if (failed) setError(`${failed} planning service${failed === 1 ? '' : 's'} could not be loaded. Some data may be unavailable.`);
     setLoading(false);
@@ -131,22 +142,63 @@ export default function StudentToolsScreen() {
     finally { setBusy(false); }
   }
 
+  const budgetValue = summary?.monthlyBudget ?? (profile ? Number(profile.monthlyAllowance || 0) + Number(profile.monthlyStipend || 0) + Number(profile.monthlyOtherIncome || 0) : null);
+  const spentValue = summary?.actualExpenses ?? summary?.totalExpenses ?? null;
+  const budgetLeft = budgetValue == null || spentValue == null ? null : Math.max(0, Number(budgetValue) - Number(spentValue));
+  const balanceValue = summary?.availableCash ?? summary?.availableBalance ?? summary?.actualCashBalance ?? null;
+  const plannedBillsTotal = bills.filter((bill) => String(bill.status || '').toLowerCase() !== 'paid').reduce((total, bill) => total + Number(bill.amount || 0), 0);
+  const savingsReserve = Number(profile?.savingsTarget || 0);
+  const cashAfterPlans = balanceValue == null ? null : Number(balanceValue) - plannedBillsTotal - savingsReserve;
+  const capacityValues = [budgetLeft, cashAfterPlans].filter((value) => value != null);
+  const purchaseCapacity = capacityValues.length ? Math.max(0, Math.min(...capacityValues)) : null;
+  const activeGoal = goals.find((goal) => !['completed', 'cancelled'].includes(String(goal.status || '').toLowerCase()));
+  function checkPurchase() {
+    const amount = Number(purchaseAmount);
+    if (Number.isFinite(amount) && amount > 0) setCheckedPurchase({ amount, name: purchaseName.trim() });
+  }
   const inputStyle = { border: '1px solid var(--border)', borderRadius: 9, padding: '10px 12px', fontSize: 13, minWidth: 0 };
   const buttonStyle = { border: 0, borderRadius: 9, padding: '10px 14px', background: '#4935c6', color: '#fff', fontWeight: 650, cursor: 'pointer', fontSize: 13 };
   const intentPageCount = Math.max(1, Math.ceil(transactions.length / intentPageSize));
   const paginatedTransactions = transactions.slice((intentPage - 1) * intentPageSize, intentPage * intentPageSize);
   if (loading) return <div className="student-tools-page"><div className="page-title"><div><span className="eyebrow">CONNECTED TO YOUR MONEY PLAN</span><h1>Smart Tools</h1><p>Review categories, bills, savings rules, and manually entered holdings.</p></div></div><PageSkeleton label="Loading smart tools"/></div>;
   return <div className="student-tools-page">
-    <div className="page-title"><div><span className="eyebrow">CONNECTED TO YOUR MONEY PLAN</span><h1>Smart Tools</h1><p>Review categories, bills, savings rules, and manually entered holdings.</p></div></div>
+    <div className="smart-tools-hero"><div className="smart-tools-hero-copy"><span className="eyebrow">YOUR STUDENT FINANCE TOOLKIT</span><h1>Smart Tools</h1><p>Make thoughtful money decisions with simple, reviewable tools for purchases, transactions, bills, and savings.</p><nav className="smart-tools-shortcuts" aria-label="Smart Tools shortcuts"><a href="#purchase-planner">Plan a purchase <ArrowRight size={14}/></a><a href="#category-suggestion">Categorize an expense <ArrowRight size={14}/></a><a href="#smart-import">Import transactions <ArrowRight size={14}/></a></nav></div><aside className="smart-tools-hero-note"><span><Sparkles size={19}/></span><small>BUILT AROUND YOUR PLAN</small><b>Think it through<br/>before you spend.</b><p>Suggestions stay reviewable. Estimates show what they include.</p></aside></div>
     {demo && <div className="data-note"><span>Demo workspace: changes stay in this browser and use illustrative data.</span></div>}
     <Message>{message}</Message><Message error>{error}</Message>
 
-    <ToolCard title="Suggest an expense category" description="Merchant hints and a small Naive Bayes text model trained on synthetic examples provide suggestions. Review each result; confidence is not real-world validation.">
-      <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap' }}><input style={{ ...inputStyle, flex: '1 1 260px' }} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Merchant or description, e.g. Zomato"/><button style={buttonStyle} disabled={busy || !description.trim()} onClick={suggest}>Suggest category</button></div>
-      {suggestion && <p style={{ fontSize: 12, marginTop: 12 }}>{suggestion.category ? <><b>{suggestion.category}</b> · {suggestion.reason} ({Math.round((suggestion.confidence || 0) * 100)}% confidence)</> : suggestion.reason || 'No clear match. Choose a category manually.'}</p>}
+    <ToolCard id="purchase-planner" title="Can I afford this?" description="Check how a purchase could affect your remaining monthly budget, upcoming bills, savings target, and available cash.">
+      <div className="purchase-planner-form">
+        <label>What are you considering?<input style={inputStyle} maxLength="80" value={purchaseName} onChange={(event) => { setPurchaseName(event.target.value); setCheckedPurchase(null); }} placeholder="e.g. New headphones"/></label>
+        <label>Purchase amount<input style={inputStyle} type="number" min="1" step="1" inputMode="decimal" value={purchaseAmount} onChange={(event) => { setPurchaseAmount(event.target.value); setCheckedPurchase(null); }} placeholder="₹ Amount"/></label>
+        <button type="button" className="purchase-planner-button" style={buttonStyle} disabled={!Number(purchaseAmount) || Number(purchaseAmount) <= 0} onClick={checkPurchase}><Calculator size={16}/> Check impact</button>
+      </div>
+      {checkedPurchase && (() => {
+        const amount = checkedPurchase.amount;
+        const limited = purchaseCapacity == null;
+        const fits = !limited && amount <= purchaseCapacity;
+        const comfortable = fits && amount <= purchaseCapacity * 0.7;
+        const resultClass = limited ? 'limited' : comfortable ? 'comfortable' : fits ? 'caution' : 'over';
+        const resultTitle = limited ? 'More plan data is needed' : comfortable ? 'This looks comfortable' : fits ? 'This fits, with less room to spare' : 'This could put pressure on your plan';
+        const resultCopy = limited ? 'Add a monthly budget and record current spending or balance to get a useful estimate.' : comfortable ? `This is within your available amount of ${money(purchaseCapacity)}. Afterward, your monthly budget has ${budgetLeft == null ? 'no estimate' : money(budgetLeft - amount)} left and cash after bills and savings is ${cashAfterPlans == null ? 'not available' : money(cashAfterPlans - amount)}.` : fits ? 'This fits, but leaves less room in your monthly budget or cash after planned bills and savings.' : 'This costs more than the amount available in your budget or cash after planned bills and savings.';
+        return <div className={`purchase-planner-result ${resultClass}`} aria-live="polite">
+          <div className="purchase-planner-result-heading"><span className="purchase-planner-result-icon">{comfortable ? <Wallet size={18}/> : <Calculator size={18}/>}</span><div><b>{resultTitle}</b><p>{resultCopy}</p></div></div>
+          <div className="purchase-planner-metrics">
+            <span><small>Monthly budget left after purchase</small><b>{budgetLeft == null ? 'Not available' : money(budgetLeft - amount)}</b></span>
+            <span><small>Cash left after bills, savings &amp; purchase</small><b>{cashAfterPlans == null ? 'Not available' : money(cashAfterPlans - amount)}</b></span>
+            <span><small>Unpaid bills (next 90 days)</small><b>{money(plannedBillsTotal)}</b></span>
+            <span><small>Monthly savings target kept aside</small><b>{money(savingsReserve)}</b></span>
+          </div>
+          <small className="purchase-planner-note">How to read this: monthly budget left subtracts recorded spending and this purchase from your monthly budget. Cash left first sets aside unpaid bills due in the next 90 days and your monthly savings target{activeGoal?.name ? ` (${activeGoal.name})` : ''}, then subtracts this purchase. This is an estimate, so check upcoming costs before deciding.</small>
+        </div>;
+      })()}
     </ToolCard>
 
-    <ToolCard title="Smart Import Wizard" description="Upload a CSV statement, PDF statement/invoice, or receipt image. Map columns, review potential duplicates, edit extracted fields, and confirm only verified transactions.">
+    <ToolCard id="category-suggestion" title="Suggest an expense category" description="Merchant hints and a small Naive Bayes text model trained on synthetic examples provide suggestions. Review each result; confidence is not real-world validation.">
+      <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap' }}><input style={{ ...inputStyle, flex: '1 1 260px' }} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Merchant or description, e.g. Zomato"/><button style={buttonStyle} disabled={busy || !description.trim()} onClick={suggest}>Suggest category</button></div>
+      {suggestion && <div className={`category-suggestion-result${suggestion.category ? ' has-category' : ' no-category'}`} role="status"><span className="category-suggestion-icon">{suggestion.category ? <Check size={17}/> : <Search size={17}/>}</span><div className="category-suggestion-copy"><small>{suggestion.category ? 'REVIEW THIS SUGGESTION' : 'NO CLEAR MATCH'}</small><b>{suggestion.category ? suggestion.category.replaceAll('_',' ').replace(/\b\w/g, letter => letter.toUpperCase()) : 'Choose a category manually'}</b><p>{suggestion.reason || 'The description did not match a clear category.'}</p>{suggestion.category && <span className="category-suggestion-score">Prototype score · {Math.round((suggestion.confidence || 0) * 100)}% <i style={{ '--score': `${Math.max(0,Math.min(100,Math.round((suggestion.confidence || 0) * 100)))}%` }}/></span>}</div></div>}
+    </ToolCard>
+
+    <ToolCard id="smart-import" title="Smart Import Wizard" description="Upload a CSV statement, PDF statement/invoice, or receipt image. Map columns, review potential duplicates, edit extracted fields, and confirm only verified transactions.">
       <SmartImportWizard onImportComplete={refresh} />
     </ToolCard>
 
