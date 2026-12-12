@@ -280,6 +280,8 @@
 .utilization-side{flex:1;min-width:120px}
 .utilization-side p{display:grid;grid-template-columns:12px 1fr auto;align-items:center;gap:8px;margin:0;padding:10px 0;border-bottom:1px solid #eeeaf6;color:#34364a;font:500 13px var(--font)}
 .utilization-side p:last-child{grid-template-columns:1fr auto;border:0}
+.utilization-side p.over-budget{grid-template-columns:minmax(0,1fr) auto}
+.utilization-side p.over-budget b{white-space:nowrap}
 .utilization-side p b{color:#151827}.utilization-side hr{border:0;border-top:1px solid #e9e4f7;margin:4px 0}
 .budget-dot{width:11px;height:11px;border-radius:50%;background:#4935c6}.budget-dot.left{background:#cbbdfb}
 .budget-usage{display:grid;grid-template-columns:minmax(65px,1fr) 35px;align-items:center;gap:8px;min-width:120px}
