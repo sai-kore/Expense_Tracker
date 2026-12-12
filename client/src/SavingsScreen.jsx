@@ -47,6 +47,88 @@ function SavingsInsight({ icon, title, description }) {
   );
 }
 
+function recentSavingsMonths(timezone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date());
+  const year = Number(parts.find(part => part.type === 'year')?.value);
+  const month = Number(parts.find(part => part.type === 'month')?.value);
+  const currentSerial = year * 12 + month - 1;
+  return Array.from({ length: 6 }, (_value, index) => {
+    const serial = currentSerial - 5 + index;
+    const monthYear = Math.floor(serial / 12);
+    const monthNumber = serial % 12 + 1;
+    const key = `${monthYear}-${String(monthNumber).padStart(2, '0')}`;
+    const date = new Date(Date.UTC(monthYear, monthNumber - 1, 15, 12));
+    const label = new Intl.DateTimeFormat('en', { timeZone: timezone, month: 'short' }).format(date);
+    return { key, label };
+  });
+}
+
+function monthForDate(value, timezone) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(date);
+  return `${parts.find(part => part.type === 'year')?.value}-${parts.find(part => part.type === 'month')?.value}`;
+}
+
+async function loadSavingsHistory(timezone) {
+  const months = recentSavingsMonths(timezone);
+  const from = `${months[0].key}-01`;
+  const firstPage = await api.savingsEntries({ from, page: 1, limit: 100 });
+  const firstItems = firstPage?.items || firstPage;
+  if (!Array.isArray(firstItems)) throw new Error('Savings history returned an unexpected response.');
+  const totalPages = Math.max(1, Number(firstPage?.pagination?.totalPages) || 1);
+  const remainingPages = await Promise.all(Array.from({ length: totalPages - 1 }, async (_value, index) => {
+    const result = await api.savingsEntries({ from, page: index + 2, limit: 100 });
+    const items = result?.items || result;
+    if (!Array.isArray(items)) throw new Error('Savings history returned an unexpected response.');
+    return items;
+  }));
+  return { months, entries: [...firstItems, ...remainingPages.flat()] };
+}
+
+function lowSpendSummary(check, rules) {
+  const days = Number(rules?.streakDays) || 3;
+  switch (check?.status) {
+    case 'allocated':
+      return {
+        title: `${days}-day streak completed`,
+        description: check.amount == null ? 'A low-spending reward was added to your savings.' : `${cash(check.amount)} reward added to your savings.`,
+      };
+    case 'already_allocated':
+      return { title: 'Reward earned today', description: 'Your low-spending streak reward was already allocated today.' };
+    case 'insufficient_history':
+      return { title: 'Building history', description: 'At least seven expense records in the past 30 days are needed to evaluate a streak.' };
+    case 'not_qualified':
+      return { title: 'Not qualified yet', description: 'Recent spending exceeded the low-spending threshold on a streak day.' };
+    case 'skipped': {
+      const reasons = {
+        goal_not_configured: 'Choose an active savings goal for streak rewards.',
+        daily_savings_limit: 'The daily savings limit prevented a reward today.',
+        monthly_savings_limit: 'The monthly savings limit prevented a reward today.',
+        insufficient_available_cash: 'There is not enough available cash for a reward today.',
+        opening_balance_required: 'Set an opening balance before automated rewards can run.',
+        goal_target_exceeded: 'The reward would exceed the selected goal target.',
+        goal_not_active: 'Choose an active savings goal for streak rewards.',
+      };
+      return { title: 'Check skipped', description: reasons[check.reason] || `Reason: ${String(check.reason || 'unavailable').replace(/_/g, ' ')}.` };
+    }
+    case 'disabled':
+      return { title: 'Disabled', description: 'Enable Low-Spending Streak under Savings Rules to begin.' };
+    case 'unavailable':
+      return { title: 'Unavailable', description: 'The low-spending streak could not be evaluated.' };
+    default:
+      return { title: 'Not started', description: 'Record expenses regularly to begin building a low-spending streak.' };
+  }
+}
+
 export default function SavingsScreen() {
   const demoWorkspace = Boolean(window.sessionStorage.getItem('smartfin_demo_user'));
   const [overview, setOverview] = useState(null);
@@ -68,6 +150,8 @@ export default function SavingsScreen() {
   const [goalsLoaded, setGoalsLoaded] = useState(false);
   const [safetyData, setSafetyData] = useState(null);
   const [safetyFilter, setSafetyFilter] = useState('all');
+  const [savingsEntries, setSavingsEntries] = useState([]);
+  const [historyError, setHistoryError] = useState('');
 
   async function load() {
     setLoading(true);
@@ -96,8 +180,23 @@ export default function SavingsScreen() {
       setMonthlyLimit('');
       setWeeklyContributionAmount('');
     }
-    setProfile(profileResult.status === 'fulfilled' ? profileResult.value : null);
+    const loadedProfile = profileResult.status === 'fulfilled' ? profileResult.value : null;
+    setProfile(loadedProfile);
     setSafetyData(safetyResult.status === 'fulfilled' ? safetyResult.value : null);
+    if (demoWorkspace) {
+      setSavingsEntries([]);
+      setHistoryError('');
+    } else {
+      const timezone = loadedProfile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      try {
+        const history = await loadSavingsHistory(timezone);
+        setSavingsEntries(history.entries);
+        setHistoryError('');
+      } catch (failure) {
+        setSavingsEntries([]);
+        setHistoryError(failure.message || 'Savings history could not be loaded.');
+      }
+    }
     const failed = results.slice(0, 4).filter(result => result.status === 'rejected').length;
     if (failed) {
       setLoadError(failed === results.length
@@ -244,6 +343,25 @@ export default function SavingsScreen() {
   const contributionProgress = monthlyContribution != null && contributionTarget > 0
     ? Math.min(100, Math.round(monthlyContribution / contributionTarget * 100))
     : null;
+  const historyTimezone = profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const savingsMonths = recentSavingsMonths(historyTimezone);
+  const monthlyChanges = Object.fromEntries(savingsMonths.map(({ key }) => [key, 0]));
+  savingsEntries.forEach(entry => {
+    const key = monthForDate(entry.createdAt, historyTimezone);
+    if (key && Object.prototype.hasOwnProperty.call(monthlyChanges, key)) {
+      const amount = Number(entry.amount) || 0;
+      monthlyChanges[key] += entry.kind === 'allocation' ? amount : -amount;
+    }
+  });
+  let runningSavings = Number(overview?.reservedSavings ?? overview?.totalSaved ?? 0);
+  const savingsTrend = Array(savingsMonths.length);
+  for (let index = savingsMonths.length - 1; index >= 0; index -= 1) {
+    const { key, label } = savingsMonths[index];
+    savingsTrend[index] = { name: label, balance: Math.max(0, runningSavings) };
+    runningSavings -= monthlyChanges[key];
+  }
+  const hasSavingsHistory = savingsEntries.length > 0 || runningSavings > 0 || Number(overview?.reservedSavings ?? overview?.totalSaved ?? 0) > 0;
+  const streakSummary = lowSpendSummary(overview?.lowSpendCheck, rules);
 
   if (loading) return <><div className="page-title screen-title"><div><h1>Savings Management</h1><p>Build better saving habits and reach your goals at your own pace.</p></div></div><PageSkeleton label="Loading savings data"/></>;
 
@@ -302,9 +420,10 @@ export default function SavingsScreen() {
       <Box><h3>Savings Trend</h3>{demoWorkspace
         ? <div className="screen-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={[{ name: 'Jul', v: 1100 }, { name: 'Aug', v: 1500 }, { name: 'Sep', v: 1900 }, { name: 'Oct', v: 2300 }, { name: 'Nov', v: 2700 }, { name: 'Dec', v: 3200 }]}><CartesianGrid stroke="#eee9fa" vertical={false}/><XAxis dataKey="name"/><YAxis/><Tooltip formatter={value => cash(value)}/><Line dataKey="v" stroke="#4935c6" strokeWidth={3}/></LineChart></ResponsiveContainer></div>
         : loading && !overviewLoaded ? <div className="screen-empty compact">Loading savings history…</div>
-          : loadError && !overviewLoaded ? <div className="screen-empty compact">Savings history is unavailable.</div>
-            : <div className="savings-trend-empty empty-state-card"><span className="empty-state-icon"><TrendingUp/></span><b>Your trend will appear here</b><p>Monthly savings history builds as you add contributions to your goals.</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setModal(true)}>Start a savings goal</button></div>}</Box>
-      <Box className="streak-card"><Activity/><h3>Low-Spending Streak</h3><strong>{demoWorkspace ? '7 Days' : 'Not started'}</strong><p>{demoWorkspace ? 'Synthetic sample streak. Keep building steady habits.' : 'Record expenses regularly to begin building a low-spending streak.'}</p></Box>
+          : historyError || (loadError && !overviewLoaded) ? <div className="screen-empty compact" role="alert">{historyError || 'Savings history is unavailable.'}</div>
+            : hasSavingsHistory ? <div className="screen-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={savingsTrend}><CartesianGrid stroke="#eee9fa" vertical={false}/><XAxis dataKey="name"/><YAxis/><Tooltip formatter={value => cash(value)}/><Line dataKey="balance" name="Savings balance" stroke="#4935c6" strokeWidth={3} dot={{ r: 3 }}/></LineChart></ResponsiveContainer></div>
+              : <div className="savings-trend-empty empty-state-card"><span className="empty-state-icon"><TrendingUp/></span><b>Your trend will appear here</b><p>Monthly savings history builds as you add contributions to your goals.</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setModal(true)}>Start a savings goal</button></div>}</Box>
+      <Box className="streak-card"><Activity/><h3>Low-Spending Streak</h3><strong>{demoWorkspace ? '7 Days' : streakSummary.title}</strong><p>{demoWorkspace ? 'Synthetic sample streak. Keep building steady habits.' : streakSummary.description}</p></Box>
       <Box><h3>Savings Insights</h3><SavingsInsight icon={goalProgress === 100 ? <Target/> : <TrendingUp/>} title={insightTitle} description={insightDescription}/>{contributionProgress != null && <SavingsInsight icon={<Lightbulb/>} title={contributionProgress >= 100 ? 'Monthly savings target met' : contributionProgress > 0 ? 'Monthly contribution in progress' : 'No monthly contribution yet'} description={`${cash(monthlyContribution)} allocated toward ${cash(contributionTarget)} this month.`}/>}</Box>
     </div>
 
