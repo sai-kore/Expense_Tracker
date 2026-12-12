@@ -2259,3 +2259,12 @@
 .theme-dark .student-tools-page .category-suggestion-result.no-category .category-suggestion-icon{color:#ffd18a}
 @media(max-width:760px){.student-tools-page .smart-tools-hero{grid-template-columns:minmax(0,1fr);gap:15px;padding:19px;border-radius:17px}.student-tools-page .smart-tools-hero-note{grid-template-columns:37px minmax(0,1fr);align-items:center;column-gap:10px;padding:12px}.student-tools-page .smart-tools-hero-note>span{grid-row:span 2}.student-tools-page .smart-tools-hero-note>small{align-self:end}.student-tools-page .smart-tools-hero-note>b{grid-column:2;font-size:15px}.student-tools-page .smart-tools-hero-note>p{grid-column:2}.student-tools-page .smart-tool-card-heading{padding:15px 15px 13px}.student-tools-page .smart-tool-card-content{padding:15px}.student-tools-page .smart-tool-card-heading h2{font-size:17px}}
 @media(max-width:420px){.student-tools-page .smart-tools-shortcuts{display:grid;grid-template-columns:minmax(0,1fr)}.student-tools-page .smart-tools-shortcuts a{justify-content:space-between}.student-tools-page .category-suggestion-score{grid-template-columns:1fr;gap:5px}.student-tools-page .smart-tools-hero{padding:16px}}
+.emergency-simulation-chart{display:grid;grid-template-columns:minmax(180px,.34fr) minmax(0,1fr) auto;align-items:center;gap:16px;margin:0 0 16px;padding:15px 17px;border:1px solid #ece8f8;border-radius:14px;background:#fff}
+.emergency-simulation-chart-heading h4{margin:0 0 5px;font-size:15px;color:var(--ink)}
+.emergency-simulation-chart-heading p{margin:0;color:var(--muted);font-size:12px;line-height:1.45}
+.emergency-simulation-chart-plot{height:190px;min-width:0}
+.emergency-simulation-chart-legend{display:grid;gap:10px;font-size:12px;color:var(--body)}
+.emergency-simulation-chart-legend span{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.emergency-simulation-chart-legend i{width:10px;height:10px;border-radius:50%;background:#4935c6}
+.emergency-simulation-chart-legend i.baseline{background:#b8a7f5}
+@media(max-width:760px){.emergency-simulation-chart{grid-template-columns:minmax(0,1fr);gap:10px;padding:13px}.emergency-simulation-chart-plot{height:210px}.emergency-simulation-chart-legend{display:flex;justify-content:center}}
