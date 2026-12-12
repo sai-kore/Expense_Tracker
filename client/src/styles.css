@@ -940,7 +940,10 @@
 .safety-filter-tabs{display:flex;gap:6px}
 .safety-filter-btn{border:1px solid #e4def7;background:#fff;color:#666278;border-radius:9px;padding:5px 11px;font-size:10px;font-weight:600}
 .safety-filter-btn.active{background:var(--purple);color:#fff;border-color:var(--purple)}
-.safety-log-list{display:grid;gap:8px}
+.safety-log-list{display:grid;gap:8px;max-height:360px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c6b8f4 #f3f0fb;padding-right:5px}
+.safety-log-list::-webkit-scrollbar{width:8px}
+.safety-log-list::-webkit-scrollbar-track{border-radius:8px;background:#f3f0fb}
+.safety-log-list::-webkit-scrollbar-thumb{border:2px solid #f3f0fb;border-radius:8px;background:#c6b8f4}
 .safety-log-row{display:flex;align-items:flex-start;gap:12px;border:1px solid #eeeaf9;border-radius:12px;padding:11px 13px;background:#fff}
 .safety-log-icon{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;margin-top:2px}
 .safety-log-icon.allowed{background:#e8f7f1;color:#28765f}
