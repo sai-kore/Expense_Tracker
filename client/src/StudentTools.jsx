@@ -32,6 +32,7 @@ export default function StudentToolsScreen() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [streakFeedback, setStreakFeedback] = useState({ text: '', error: false });
   const demo = Boolean(window.sessionStorage.getItem('smartfin_demo_user'));
 
   async function refresh() {
@@ -81,7 +82,7 @@ export default function StudentToolsScreen() {
     finally { setBusy(false); }
   }
   async function checkStreak() {
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError(''); setMessage(''); setStreakFeedback({ text: '', error: false });
     try {
       const result = await api.checkStreak();
       const outcome = result?.status === 'skipped' ? result.reason : result?.status;
@@ -98,12 +99,15 @@ export default function StudentToolsScreen() {
         goal_target_exceeded: 'The reward would exceed the goal target. No savings were allocated.',
         goal_not_active: 'Choose an active savings goal before checking.',
       };
-      setMessage(result?.status === 'allocated'
-        ? `Low-spend reward saved: ${money(result.amount)}.`
-        : messages[outcome] || `Streak check: ${String(outcome || 'complete').replaceAll('_', ' ')}.`);
+      setStreakFeedback({
+        text: result?.status === 'allocated'
+          ? `Low-spend reward saved: ${money(result.amount)}.`
+          : messages[outcome] || `Streak check: ${String(outcome || 'complete').replaceAll('_', ' ')}.`,
+        error: false,
+      });
       await refresh();
     }
-    catch (e) { setError(e.message); }
+    catch (e) { setStreakFeedback({ text: e.message, error: true }); }
     finally { setBusy(false); }
   }
   async function createHolding(event) {
@@ -170,7 +174,8 @@ export default function StudentToolsScreen() {
     </ToolCard>
 
     <ToolCard title="Low-spend streak check" description="The check is idempotent for your local day. It only creates a virtual savings entry when the history and configured rule qualify.">
-      <button style={buttonStyle} disabled={busy || !rules?.lowSpendStreakEnabled} onClick={checkStreak}>Check today’s streak</button>{!rules?.lowSpendStreakEnabled && <span style={{ marginLeft: 10, fontSize: 12, color: 'var(--muted)' }}>Enable the low-spend rule in <a href="/app/savings#savings-rules">Savings Rules</a> first.</span>}
+      <button style={buttonStyle} disabled={busy || !rules?.lowSpendStreakEnabled} onClick={checkStreak}>{busy ? 'Checking…' : 'Check today’s streak'}</button>{!rules?.lowSpendStreakEnabled && <span style={{ marginLeft: 10, fontSize: 12, color: 'var(--muted)' }}>Enable the low-spend rule in <a href="/app/savings#savings-rules">Savings Rules</a> first.</span>}
+      <Message error={streakFeedback.error}>{streakFeedback.text}</Message>
       <p style={{ fontSize: 12, margin: '10px 0 0', color: 'var(--muted)' }}>{rules?.lastEvaluatedAt ? `Last evaluated ${new Date(rules.lastEvaluatedAt).toLocaleString()} · ${String(rules.lastEvaluationStatus || 'complete').replaceAll('_', ' ')}` : 'No streak evaluation recorded yet.'}</p>
     </ToolCard>
 
