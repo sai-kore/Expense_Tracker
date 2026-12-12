@@ -2086,6 +2086,14 @@
  .home-page .trust-inner>b{grid-template-columns:29px minmax(0,1fr);min-height:58px;gap:8px;padding:9px 10px;font-size:11px}
  .home-page .trust-inner>b svg{width:29px;height:29px;padding:6px}
 }
+/* Keep mobile trust card labels inside their full-width cards */
+@media(max-width:760px){
+ .home-page .trust-inner{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .home-page .trust-inner>b{display:grid!important;width:100%;min-width:0;max-width:100%;box-sizing:border-box;justify-self:stretch;grid-template-columns:32px minmax(0,1fr);overflow:hidden}
+ .home-page .trust-inner>b:not(svg){overflow-wrap:anywhere}
+ .home-page .trust-inner>b svg{min-width:0}
+}
+@media(max-width:480px){.home-page .trust-inner>b{grid-template-columns:29px minmax(0,1fr)}}
 .theme-dark .auth-visual:after{background:linear-gradient(145deg,rgba(24,22,32,.12),rgba(40,34,58,.08))}
 .theme-dark .auth-visual .brand{color:#f5f2ff}
 .theme-dark .auth-visual-content .eyebrow{color:#d0c3ff}
