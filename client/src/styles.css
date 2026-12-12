@@ -1361,7 +1361,7 @@
 @media(max-width:680px){.workspace-search-wrap .workspace-search{height:42px;padding-inline:10px;gap:8px}.workspace-search-wrap .workspace-search input{font-size:13px}.workspace-search-results>button{min-height:60px}}
 
 /* Dashboard month selector */
-.dashboard-month-picker{position:relative;z-index:12;flex:0 0 auto}
+.dashboard-month-picker{position:relative;z-index:5;flex:0 0 auto}
 .dashboard-month{height:48px;min-width:184px;display:flex;align-items:center;gap:11px;padding:0 14px;border:1px solid #ded8ed;border-radius:15px;background:linear-gradient(145deg,#fff,#f8f6ff);color:#5142a8;box-shadow:0 5px 16px rgba(49,37,106,.06);transition:border-color .18s,box-shadow .18s,transform .18s}
 .dashboard-month:hover{border-color:#aa9aed;box-shadow:0 7px 20px rgba(73,53,198,.12);transform:translateY(-1px)}
 .dashboard-month:focus-visible{outline:3px solid rgba(119,98,223,.25);outline-offset:2px}
